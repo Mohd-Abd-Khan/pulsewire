@@ -16,18 +16,22 @@ interface ReadingModalProps {
   article: Article | null;
   isBookmarked: boolean;
   isInHistory: boolean;
+  isAuthenticated?: boolean;
   onClose: () => void;
   onToggleBookmark: (article: Article) => void;
   onAddToHistory: (article: Article) => void;
+  onRequireSignIn?: () => void;
 }
 
 export function ReadingModal({
   article,
   isBookmarked,
   isInHistory,
+  isAuthenticated = true,
   onClose,
   onToggleBookmark,
   onAddToHistory,
+  onRequireSignIn,
 }: ReadingModalProps) {
   const [imgError, setImgError] = useState(false);
 
@@ -211,7 +215,12 @@ export function ReadingModal({
 
           {/* Right: Feature 1 - Ask This Article */}
           <div className="bg-stone-50/50 p-5 sm:p-6 lg:col-span-5">
-            <ArticleChatbot key={article.id} article={article} />
+            <ArticleChatbot
+              key={article.id}
+              article={article}
+              isAuthenticated={isAuthenticated}
+              onRequireSignIn={onRequireSignIn}
+            />
           </div>
         </div>
       </div>

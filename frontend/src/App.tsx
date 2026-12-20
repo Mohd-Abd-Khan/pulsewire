@@ -1,13 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw } from "lucide-react";
 import { newsApi } from "./api/client";
 import { ArticleCard } from "./components/ArticleCard";
 import { ArticleSkeleton } from "./components/ArticleSkeleton";
+import { LoginView } from "./components/auth/LoginView";
+import { OAuthCallbackView } from "./components/auth/OAuthCallbackView";
+import { ProtectedRoute } from "./components/auth/ProtectedRoute";
+import { SignupView } from "./components/auth/SignupView";
+import { VerifyEmailView } from "./components/auth/VerifyEmailView";
 import { CategoryBar } from "./components/CategoryBar";
 import { DiscoveryChat } from "./components/DiscoveryChat";
 import { Header } from "./components/Header";
+import { ProfilePreferencesView } from "./components/profile/ProfilePreferencesView";
 import { ReadingModal } from "./components/ReadingModal";
 import { SavedView } from "./components/SavedView";
+import { useAuth } from "./context/AuthContext";
 import { useInfiniteScroll } from "./hooks/useInfiniteScroll";
 import type {
   AppView,
@@ -19,6 +26,7 @@ import type {
   SavedBookmark,
   SummarizeResponse,
 } from "./types/news";
+import { applyThemePreference } from "./utils/theme";
 
 interface ToastState {
   type: "success" | "error";
@@ -27,12 +35,73 @@ interface ToastState {
 
 const PAGE_LIMIT = 9;
 
+function viewFromPathname(pathname: string): AppView {
+  switch (pathname) {
+    case "/login":
+      return "login";
+    case "/signup":
+      return "signup";
+    case "/verify-email":
+      return "verify-email";
+    case "/auth/callback":
+      return "auth-callback";
+    case "/profile":
+      return "profile";
+    case "/bookmarks":
+      return "bookmarks";
+    case "/history":
+      return "history";
+    default:
+      return "discover";
+  }
+}
+
+function pathnameForView(view: AppView): string {
+  switch (view) {
+    case "login":
+      return "/login";
+    case "signup":
+      return "/signup";
+    case "verify-email":
+      return "/verify-email";
+    case "auth-callback":
+      return "/auth/callback";
+    case "profile":
+      return "/profile";
+    case "bookmarks":
+      return "/bookmarks";
+    case "history":
+      return "/history";
+    case "discover":
+    default:
+      return "/";
+  }
+}
+
 export function App() {
-  const [activeView, setActiveView] = useState<AppView>("discover");
+  const {
+    user,
+    status: authStatus,
+    isAuthenticated,
+    logout,
+    setPendingVerificationEmail,
+  } = useAuth();
+
+  const [activeView, setActiveView] = useState<AppView>(() =>
+    typeof window !== "undefined"
+      ? viewFromPathname(window.location.pathname)
+      : "discover"
+  );
+  const [postAuthView, setPostAuthView] = useState<AppView>("discover");
+  const [loginReason, setLoginReason] = useState<string | null>(null);
+  const [verifyCooldownSeconds, setVerifyCooldownSeconds] = useState(0);
+
   const [activeCategory, setActiveCategory] = useState<NewsCategory>("Tech");
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const userSelectedCategoryRef = useRef(false);
+  const previousUserIdRef = useRef<string | null>(null);
 
-  // Main feed state
+  // Main feed state (public)
   const [articles, setArticles] = useState<Article[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
@@ -40,14 +109,13 @@ export function App() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);
 
-  // Feature 2: Conversational discovery state
-  const [discoveryResult, setDiscoveryResult] = useState<DiscoverChatResponse | null>(
-    null
-  );
+  // Discovery search state
+  const [discoveryResult, setDiscoveryResult] =
+    useState<DiscoverChatResponse | null>(null);
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
 
-  // Persistence state (MongoDB)
+  // Authenticated user-scoped persistence state
   const [bookmarks, setBookmarks] = useState<SavedBookmark[]>([]);
   const [bookmarksLoading, setBookmarksLoading] = useState(false);
   const [bookmarksError, setBookmarksError] = useState<string | null>(null);
@@ -56,10 +124,9 @@ export function App() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
-  // Summarization cache (prevents duplicate API requests per article)
-  const [summaries, setSummaries] = useState<Record<string, SummarizeResponse>>({});
-
-  // Reading modal & toast feedback
+  const [summaries, setSummaries] = useState<Record<string, SummarizeResponse>>(
+    {}
+  );
   const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
@@ -67,11 +134,41 @@ export function App() {
     setToast({ type, message });
   }, []);
 
+  const navigateTo = useCallback(
+    (nextView: AppView, options?: { replace?: boolean }) => {
+      setActiveView(nextView);
+      if (typeof window !== "undefined") {
+        const nextPath = pathnameForView(nextView);
+        if (window.location.pathname !== nextPath) {
+          if (options?.replace) {
+            window.history.replaceState(null, "", nextPath);
+          } else {
+            window.history.pushState(null, "", nextPath);
+          }
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setActiveView(viewFromPathname(window.location.pathname));
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 3500);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  // Apply backend theme preference cleanly
+  useEffect(() => {
+    applyThemePreference(user?.preferences?.theme ?? "system");
+  }, [user?.preferences?.theme]);
 
   const bookmarkedIds = useMemo(
     () => new Set(bookmarks.map((b) => b.articleId)),
@@ -88,11 +185,12 @@ export function App() {
       const data = await newsApi.getHealth();
       setHealth(data);
     } catch {
-      // Health badge silently stays hidden if backend unreachable
+      // Health badge stays hidden if backend unreachable
     }
   }, []);
 
   const loadBookmarks = useCallback(async () => {
+    if (!isAuthenticated) return;
     setBookmarksLoading(true);
     setBookmarksError(null);
     try {
@@ -105,9 +203,10 @@ export function App() {
     } finally {
       setBookmarksLoading(false);
     }
-  }, []);
+  }, [isAuthenticated]);
 
   const loadHistory = useCallback(async () => {
+    if (!isAuthenticated) return;
     setHistoryLoading(true);
     setHistoryError(null);
     try {
@@ -120,7 +219,49 @@ export function App() {
     } finally {
       setHistoryLoading(false);
     }
+  }, [isAuthenticated]);
+
+  const clearUserScopedCache = useCallback(() => {
+    setBookmarks([]);
+    setBookmarksError(null);
+    setBookmarksLoading(false);
+    setHistory([]);
+    setHistoryError(null);
+    setHistoryLoading(false);
+    setSummaries({});
+    setSelectedArticle(null);
+    userSelectedCategoryRef.current = false;
   }, []);
+
+  // Synchronize user-scoped caches & preferences when account changes or logs out
+  useEffect(() => {
+    const currentUserId = user?.id ?? null;
+    const userChanged = previousUserIdRef.current !== currentUserId;
+    if (userChanged) {
+      clearUserScopedCache();
+      previousUserIdRef.current = currentUserId;
+    }
+
+    if (isAuthenticated && user) {
+      if (
+        userChanged &&
+        !userSelectedCategoryRef.current &&
+        user.preferences.defaultCategory
+      ) {
+        setActiveCategory(user.preferences.defaultCategory);
+      }
+      if (userChanged) {
+        void loadBookmarks();
+        void loadHistory();
+      }
+    }
+  }, [
+    user,
+    isAuthenticated,
+    clearUserScopedCache,
+    loadBookmarks,
+    loadHistory,
+  ]);
 
   const loadNewsPage = useCallback(
     async (category: NewsCategory, targetPage: number, append: boolean) => {
@@ -165,24 +306,41 @@ export function App() {
     [showToast]
   );
 
-  // Initial load
   useEffect(() => {
-    loadHealth();
-    loadBookmarks();
-    loadHistory();
-  }, [loadHealth, loadBookmarks, loadHistory]);
+    void loadHealth();
+  }, [loadHealth]);
 
-  // Reload feed on category change
   useEffect(() => {
-    loadNewsPage(activeCategory, 1, false);
+    void loadNewsPage(activeCategory, 1, false);
   }, [activeCategory, loadNewsPage]);
 
+  const handleSelectView = useCallback(
+    (view: AppView) => {
+      if (
+        (view === "bookmarks" || view === "history" || view === "profile") &&
+        authStatus !== "initializing" &&
+        !isAuthenticated
+      ) {
+        setPostAuthView(view);
+        setLoginReason(
+          `Sign in to access your ${view === "profile" ? "profile & preferences" : view}.`
+        );
+        navigateTo("login");
+        return;
+      }
+      setLoginReason(null);
+      navigateTo(view);
+    },
+    [authStatus, isAuthenticated, navigateTo]
+  );
+
   const handleSelectCategory = (category: NewsCategory) => {
+    userSelectedCategoryRef.current = true;
     setDiscoveryResult(null);
     setDiscoveryError(null);
-    setActiveView("discover");
+    navigateTo("discover");
     if (category === activeCategory) {
-      loadNewsPage(category, 1, false);
+      void loadNewsPage(category, 1, false);
     } else {
       setActiveCategory(category);
       setPage(1);
@@ -192,7 +350,7 @@ export function App() {
 
   const handleLoadMore = useCallback(() => {
     if (discoveryResult || feedLoading || loadingMore || !hasMore) return;
-    loadNewsPage(activeCategory, page + 1, true);
+    void loadNewsPage(activeCategory, page + 1, true);
   }, [
     discoveryResult,
     feedLoading,
@@ -211,15 +369,40 @@ export function App() {
 
   const handleSummarize = useCallback(
     async (article: Article) => {
+      if (!isAuthenticated) {
+        setPostAuthView(activeView === "bookmarks" || activeView === "history" ? activeView : "discover");
+        setLoginReason("Sign in to generate Gemini AI article summaries.");
+        showToast("error", "Sign in to use Gemini AI summaries.");
+        navigateTo("login");
+        return;
+      }
       if (summaries[article.id]) return;
-      const summary = await newsApi.summarizeArticle(article);
+      const summary = await newsApi.summarizeArticle(
+        article,
+        user?.preferences?.summaryLength
+      );
       setSummaries((prev) => ({ ...prev, [article.id]: summary }));
     },
-    [summaries]
+    [
+      activeView,
+      isAuthenticated,
+      navigateTo,
+      showToast,
+      summaries,
+      user?.preferences?.summaryLength,
+    ]
   );
 
   const handleToggleBookmark = useCallback(
     async (article: Article) => {
+      if (!isAuthenticated) {
+        setPostAuthView("discover");
+        setLoginReason("Sign in to save bookmarks to your personal library.");
+        showToast("error", "Sign in to save bookmarks.");
+        navigateTo("login");
+        return;
+      }
+
       const currentlySaved = bookmarkedIds.has(article.id);
       try {
         if (currentlySaved) {
@@ -246,11 +429,18 @@ export function App() {
         );
       }
     },
-    [bookmarkedIds, showToast]
+    [bookmarkedIds, isAuthenticated, navigateTo, showToast]
   );
 
   const handleAddToHistory = useCallback(
     async (article: Article, silent = false) => {
+      if (!isAuthenticated) {
+        if (!silent) {
+          showToast("error", "Sign in to save articles to reading history.");
+        }
+        return;
+      }
+
       try {
         const res = await newsApi.addToHistory(article);
         setHistory((prev) => {
@@ -271,19 +461,27 @@ export function App() {
         }
       }
     },
-    [showToast]
+    [isAuthenticated, showToast]
   );
 
   const handleOpenArticle = useCallback(
     (article: Article) => {
       setSelectedArticle(article);
-      // Automatically record opened articles in reading history (silent if DB offline)
-      void handleAddToHistory(article, true);
+      if (isAuthenticated) {
+        void handleAddToHistory(article, true);
+      }
     },
-    [handleAddToHistory]
+    [handleAddToHistory, isAuthenticated]
   );
 
   const handleDiscover = async (query: string) => {
+    if (!isAuthenticated) {
+      setPostAuthView("discover");
+      setLoginReason("Sign in to use Gemini RAG news discovery.");
+      showToast("error", "Sign in to use Gemini RAG discovery.");
+      navigateTo("login");
+      return;
+    }
     setDiscoveryLoading(true);
     setDiscoveryError(null);
     try {
@@ -298,19 +496,126 @@ export function App() {
     }
   };
 
+  const handleLogout = useCallback(async () => {
+    await logout();
+    clearUserScopedCache();
+    setPostAuthView("discover");
+    setLoginReason(null);
+    navigateTo("discover", { replace: true });
+    showToast("success", "Signed out successfully.");
+  }, [clearUserScopedCache, logout, navigateTo, showToast]);
+
+  const handleAuthSuccess = useCallback(
+    (message: string) => {
+      const target =
+        postAuthView === "login" ||
+        postAuthView === "signup" ||
+        postAuthView === "verify-email" ||
+        postAuthView === "auth-callback"
+          ? "discover"
+          : postAuthView;
+      setPostAuthView("discover");
+      setLoginReason(null);
+      navigateTo(target, { replace: true });
+      showToast("success", message);
+    },
+    [navigateTo, postAuthView, showToast]
+  );
+
   const displayedFeedArticles = discoveryResult
     ? discoveryResult.articles
     : articles;
 
   return (
-    <div className="min-h-screen bg-stone-50 text-slate-900 flex flex-col">
+    <div className="flex min-h-screen flex-col bg-stone-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
       <Header
         activeView={activeView}
-        onSelectView={setActiveView}
+        onSelectView={handleSelectView}
         bookmarkCount={bookmarks.length}
         historyCount={history.length}
         health={health}
+        user={user}
+        isAuthenticated={isAuthenticated}
+        authStatus={authStatus}
+        onLogout={handleLogout}
       />
+
+      {activeView === "login" && (
+        <main className="flex-1">
+          <LoginView
+            redirectReason={loginReason}
+            onSuccess={() => handleAuthSuccess("Welcome back to PulseWire.")}
+            onNavigateSignup={() => {
+              setLoginReason(null);
+              navigateTo("signup");
+            }}
+            onNavigateVerifyEmail={(email) => {
+              setPendingVerificationEmail(email);
+              setVerifyCooldownSeconds(0);
+              navigateTo("verify-email");
+            }}
+          />
+        </main>
+      )}
+
+      {activeView === "signup" && (
+        <main className="flex-1">
+          <SignupView
+            onVerificationRequired={(email, cooldownSeconds) => {
+              setPendingVerificationEmail(email);
+              setVerifyCooldownSeconds(cooldownSeconds);
+              navigateTo("verify-email");
+            }}
+            onNavigateLogin={() => navigateTo("login")}
+          />
+        </main>
+      )}
+
+      {activeView === "verify-email" && (
+        <main className="flex-1">
+          <VerifyEmailView
+            initialCooldownSeconds={verifyCooldownSeconds}
+            onSuccess={() =>
+              handleAuthSuccess("Email verified. Welcome to PulseWire!")
+            }
+            onNavigateSignup={() => navigateTo("signup")}
+            onNavigateLogin={() => navigateTo("login")}
+          />
+        </main>
+      )}
+
+      {activeView === "auth-callback" && (
+        <main className="flex-1">
+          <OAuthCallbackView
+            onSuccess={() =>
+              handleAuthSuccess("Signed in with Google successfully.")
+            }
+            onNavigateLogin={() => navigateTo("login", { replace: true })}
+            onNavigateDiscover={() => navigateTo("discover", { replace: true })}
+          />
+        </main>
+      )}
+
+      {activeView === "profile" && (
+        <main className="flex-1">
+          <ProtectedRoute
+            onRequireAuth={() => {
+              setPostAuthView("profile");
+              setLoginReason("Sign in to manage your profile and preferences.");
+              navigateTo("login", { replace: true });
+            }}
+          >
+            <ProfilePreferencesView
+              onLoggedOut={() => {
+                clearUserScopedCache();
+                navigateTo("discover", { replace: true });
+                showToast("success", "Signed out successfully.");
+              }}
+              onBackToDiscover={() => navigateTo("discover")}
+            />
+          </ProtectedRoute>
+        </main>
+      )}
 
       {activeView === "discover" && (
         <>
@@ -318,6 +623,7 @@ export function App() {
             activeCategory={activeCategory}
             onSelectCategory={handleSelectCategory}
             isDiscoveryActive={Boolean(discoveryResult)}
+            preferredCategories={user?.preferences.preferredCategories}
             onResetDiscovery={() => {
               setDiscoveryResult(null);
               setDiscoveryError(null);
@@ -338,12 +644,12 @@ export function App() {
 
             <div className="mt-7 mb-5 flex items-baseline justify-between gap-4">
               <div>
-                <h1 className="font-editorial text-2xl font-bold text-slate-900 sm:text-3xl">
+                <h1 className="font-editorial text-2xl font-bold text-slate-900 sm:text-3xl dark:text-slate-100">
                   {discoveryResult
                     ? `Discovery: "${discoveryResult.query}"`
                     : `${activeCategory} Headlines`}
                 </h1>
-                <p className="mt-1 text-sm text-slate-500">
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
                   {discoveryResult
                     ? "Results retrieved via natural-language query interpretation."
                     : "Curated live reporting with instant 3-point summaries and AI-assisted reading."}
@@ -352,8 +658,8 @@ export function App() {
               {!discoveryResult && !feedLoading && (
                 <button
                   type="button"
-                  onClick={() => loadNewsPage(activeCategory, 1, false)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-stone-50"
+                  onClick={() => void loadNewsPage(activeCategory, 1, false)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   Refresh
@@ -362,19 +668,19 @@ export function App() {
             </div>
 
             {feedError && !discoveryResult && (
-              <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-900">
+              <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
                 <div className="flex items-start gap-3">
-                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
                   <div>
                     <h3 className="text-sm font-semibold">
                       Unable to load {activeCategory} news
                     </h3>
-                    <p className="mt-1 text-xs leading-relaxed text-rose-700">
+                    <p className="mt-1 text-xs leading-relaxed text-rose-700 dark:text-rose-300">
                       {feedError}
                     </p>
                     <button
                       type="button"
-                      onClick={() => loadNewsPage(activeCategory, 1, false)}
+                      onClick={() => void loadNewsPage(activeCategory, 1, false)}
                       className="mt-3 rounded-lg bg-rose-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-rose-800"
                     >
                       Retry Feed
@@ -396,11 +702,11 @@ export function App() {
               !discoveryLoading &&
               !feedError &&
               displayedFeedArticles.length === 0 && (
-                <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-12 text-center">
-                  <p className="text-base font-semibold text-slate-900">
+                <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-12 text-center dark:border-slate-700 dark:bg-slate-900">
+                  <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
                     No matching articles found
                   </p>
-                  <p className="mt-1 text-sm text-slate-500">
+                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
                     Try another topic or return to the main category headlines.
                   </p>
                 </div>
@@ -415,7 +721,9 @@ export function App() {
                       <ArticleCard
                         key={article.id}
                         article={article}
-                        isBookmarked={bookmarkedIds.has(article.id)}
+                        isBookmarked={
+                          isAuthenticated && bookmarkedIds.has(article.id)
+                        }
                         summary={summaries[article.id]}
                         onOpenArticle={handleOpenArticle}
                         onToggleBookmark={handleToggleBookmark}
@@ -424,14 +732,13 @@ export function App() {
                     ))}
                   </div>
 
-                  {/* Infinite scroll sentinel */}
                   {!discoveryResult && (
                     <div
                       ref={sentinelRef}
                       className="mt-8 flex flex-col items-center justify-center py-6"
                     >
                       {loadingMore ? (
-                        <div className="inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white px-4 py-2 text-xs font-medium text-slate-600 shadow-2xs">
+                        <div className="inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white px-4 py-2 text-xs font-medium text-slate-600 shadow-2xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
                           <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
                           Loading more stories...
                         </div>
@@ -439,13 +746,14 @@ export function App() {
                         <button
                           type="button"
                           onClick={handleLoadMore}
-                          className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-stone-50"
+                          className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                         >
                           Load more stories
                         </button>
                       ) : (
                         <p className="text-xs text-slate-400">
-                          You&apos;ve reached the end of {activeCategory} headlines.
+                          You&apos;ve reached the end of {activeCategory}{" "}
+                          headlines.
                         </p>
                       )}
                     </div>
@@ -458,59 +766,86 @@ export function App() {
 
       {activeView === "bookmarks" && (
         <main className="flex-1">
-          <SavedView
-            mode="bookmarks"
-            items={bookmarks.map((b) => ({
-              article: b.article,
-              timestamp: b.savedAt,
-            }))}
-            isLoading={bookmarksLoading}
-            error={bookmarksError}
-            bookmarkedIds={bookmarkedIds}
-            summaries={summaries}
-            onRetry={loadBookmarks}
-            onOpenArticle={handleOpenArticle}
-            onToggleBookmark={handleToggleBookmark}
-            onSummarize={handleSummarize}
-            onGoDiscover={() => setActiveView("discover")}
-          />
+          <ProtectedRoute
+            onRequireAuth={() => {
+              setPostAuthView("bookmarks");
+              setLoginReason("Sign in to view your saved bookmarks.");
+              navigateTo("login", { replace: true });
+            }}
+          >
+            <SavedView
+              mode="bookmarks"
+              items={bookmarks.map((b) => ({
+                article: b.article,
+                timestamp: b.savedAt,
+              }))}
+              isLoading={bookmarksLoading}
+              error={bookmarksError}
+              bookmarkedIds={bookmarkedIds}
+              summaries={summaries}
+              onRetry={() => void loadBookmarks()}
+              onOpenArticle={handleOpenArticle}
+              onToggleBookmark={handleToggleBookmark}
+              onSummarize={handleSummarize}
+              onGoDiscover={() => navigateTo("discover")}
+            />
+          </ProtectedRoute>
         </main>
       )}
 
       {activeView === "history" && (
         <main className="flex-1">
-          <SavedView
-            mode="history"
-            items={history.map((h) => ({
-              article: h.article,
-              timestamp: h.viewedAt,
-            }))}
-            isLoading={historyLoading}
-            error={historyError}
-            bookmarkedIds={bookmarkedIds}
-            summaries={summaries}
-            onRetry={loadHistory}
-            onOpenArticle={handleOpenArticle}
-            onToggleBookmark={handleToggleBookmark}
-            onSummarize={handleSummarize}
-            onGoDiscover={() => setActiveView("discover")}
-          />
+          <ProtectedRoute
+            onRequireAuth={() => {
+              setPostAuthView("history");
+              setLoginReason("Sign in to view your reading history.");
+              navigateTo("login", { replace: true });
+            }}
+          >
+            <SavedView
+              mode="history"
+              items={history.map((h) => ({
+                article: h.article,
+                timestamp: h.viewedAt,
+              }))}
+              isLoading={historyLoading}
+              error={historyError}
+              bookmarkedIds={bookmarkedIds}
+              summaries={summaries}
+              onRetry={() => void loadHistory()}
+              onOpenArticle={handleOpenArticle}
+              onToggleBookmark={handleToggleBookmark}
+              onSummarize={handleSummarize}
+              onGoDiscover={() => navigateTo("discover")}
+            />
+          </ProtectedRoute>
         </main>
       )}
 
       <ReadingModal
         article={selectedArticle}
         isBookmarked={
-          selectedArticle ? bookmarkedIds.has(selectedArticle.id) : false
+          Boolean(selectedArticle && isAuthenticated) &&
+          bookmarkedIds.has(selectedArticle!.id)
         }
-        isInHistory={selectedArticle ? historyIds.has(selectedArticle.id) : false}
+        isInHistory={
+          Boolean(selectedArticle && isAuthenticated) &&
+          historyIds.has(selectedArticle!.id)
+        }
+        isAuthenticated={isAuthenticated}
         onClose={() => setSelectedArticle(null)}
         onToggleBookmark={handleToggleBookmark}
-        onAddToHistory={(art) => handleAddToHistory(art, false)}
+        onAddToHistory={(art) => void handleAddToHistory(art, false)}
+        onRequireSignIn={() => {
+          setSelectedArticle(null);
+          setPostAuthView("discover");
+          setLoginReason("Sign in to ask grounded Gemini AI questions.");
+          navigateTo("login");
+        }}
       />
 
       {toast && (
-        <div className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-xl border border-stone-200 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg">
+        <div className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-xl border border-stone-200 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg dark:border-slate-700">
           {toast.type === "success" ? (
             <CheckCircle2 className="h-4 w-4 text-emerald-400" />
           ) : (

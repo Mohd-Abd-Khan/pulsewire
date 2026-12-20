@@ -1,4 +1,21 @@
 import type {
+  LoginPayload,
+  LoginResponse,
+  LogoutResponse,
+  MeResponse,
+  ResendOtpPayload,
+  ResendOtpResponse,
+  SignupPayload,
+  SignupResponse,
+  UpdatePreferencesPayload,
+  UpdatePreferencesResponse,
+  UpdateProfilePayload,
+  UpdateProfileResponse,
+  VerifyEmailPayload,
+  VerifyEmailResponse,
+} from "../types/auth";
+import type {
+  AiHealthResponse,
   Article,
   ArticleChatResponse,
   DiscoverChatResponse,
@@ -7,6 +24,7 @@ import type {
   NewsCategory,
   PaginatedNewsResponse,
   SavedBookmark,
+  SummaryLength,
   SummarizeResponse,
 } from "../types/news";
 
@@ -22,61 +40,290 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response;
+// Strict in-memory access token store (never localStorage or sessionStorage).
+let inMemoryAccessToken: string | null = null;
+let refreshInFlightPromise: Promise<string | null> | null = null;
+let sessionInvalidatedHandler: (() => void) | null = null;
+
+export function getAccessToken(): string | null {
+  return inMemoryAccessToken;
+}
+
+export function setAccessToken(token: string | null): void {
+  inMemoryAccessToken = token && token.trim().length > 0 ? token : null;
+}
+
+export function clearAccessToken(): void {
+  inMemoryAccessToken = null;
+}
+
+export function setSessionInvalidatedHandler(
+  handler: (() => void) | null
+): void {
+  sessionInvalidatedHandler = handler;
+}
+
+export function resetClientAuthStateForTests(): void {
+  inMemoryAccessToken = null;
+  refreshInFlightPromise = null;
+  sessionInvalidatedHandler = null;
+}
+
+function buildErrorDetail(
+  data: Record<string, unknown> | null,
+  status: number
+): string {
+  if (data && typeof data.detail === "string" && data.detail.trim()) {
+    return data.detail;
+  }
+  if (data && typeof data.message === "string" && data.message.trim()) {
+    return data.message;
+  }
+  return `Request failed with status ${status}.`;
+}
+
+async function parseJsonSafe(
+  response: Response
+): Promise<Record<string, unknown> | null> {
   try {
-    response = await fetch(`${API_BASE}${path}`, {
-      headers: {
-        "Content-Type": "application/json",
-        ...(init?.headers ?? {}),
-      },
-      ...init,
+    return (await response.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Single-flight refresh call using the HttpOnly refresh cookie.
+ * Prevents concurrent duplicate /api/auth/refresh requests that would trigger
+ * refresh-token reuse detection.
+ */
+export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
+  if (refreshInFlightPromise) {
+    return refreshInFlightPromise;
+  }
+
+  refreshInFlightPromise = (async () => {
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE}/api/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+        },
+      });
+    } catch {
+      throw new ApiError(
+        "Unable to reach the backend server. Please verify the API is running.",
+        0
+      );
+    }
+
+    const data = await parseJsonSafe(response);
+    if (!response.ok) {
+      if (response.status === 401) {
+        clearAccessToken();
+        sessionInvalidatedHandler?.();
+        return null;
+      }
+      throw new ApiError(buildErrorDetail(data, response.status), response.status);
+    }
+
+    const token =
+      data && typeof data.accessToken === "string" ? data.accessToken : null;
+    if (!token) {
+      clearAccessToken();
+      sessionInvalidatedHandler?.();
+      return null;
+    }
+
+    setAccessToken(token);
+    return token;
+  })().finally(() => {
+    refreshInFlightPromise = null;
+  });
+
+  return refreshInFlightPromise;
+}
+
+interface RequestOptions extends RequestInit {
+  requiresAuth?: boolean;
+  skipAuthRefresh?: boolean;
+  includeCredentials?: boolean;
+}
+
+async function executeFetch(
+  path: string,
+  options: RequestOptions,
+  bearerToken: string | null
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...((options.headers as Record<string, string> | undefined) ?? {}),
+  };
+
+  if (bearerToken && !headers.Authorization) {
+    headers.Authorization = `Bearer ${bearerToken}`;
+  }
+
+  try {
+    return await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+      credentials: options.includeCredentials
+        ? "include"
+        : (options.credentials ?? "same-origin"),
     });
   } catch {
     throw new ApiError(
-      "Unable to reach the backend server. Make sure the FastAPI server is running on port 8000.",
+      "Unable to reach the backend server. Please verify the API is running.",
       0
     );
   }
+}
 
-  let data: Record<string, unknown> | null = null;
-  try {
-    data = (await response.json()) as Record<string, unknown>;
-  } catch {
-    data = null;
+async function request<T>(
+  path: string,
+  options: RequestOptions = {}
+): Promise<T> {
+  const initialToken =
+    options.requiresAuth || !options.skipAuthRefresh ? inMemoryAccessToken : null;
+
+  let response = await executeFetch(path, options, initialToken);
+
+  const canRetryWithRefresh =
+    response.status === 401 &&
+    !options.skipAuthRefresh &&
+    (options.requiresAuth === true || initialToken !== null);
+
+  if (canRetryWithRefresh) {
+    const refreshedToken = await refreshAccessTokenSingleFlight();
+    if (refreshedToken) {
+      // Retry strictly once with the newly rotated access token.
+      response = await executeFetch(path, options, refreshedToken);
+      if (response.status === 401) {
+        clearAccessToken();
+        sessionInvalidatedHandler?.();
+      }
+    }
   }
 
+  const data = await parseJsonSafe(response);
   if (!response.ok) {
-    const detail =
-      data && typeof data.detail === "string"
-        ? data.detail
-        : `Request failed with status ${response.status}.`;
-    throw new ApiError(detail, response.status);
+    throw new ApiError(buildErrorDetail(data, response.status), response.status);
   }
 
   return data as T;
 }
 
+export const authApi = {
+  signup: (payload: SignupPayload) =>
+    request<SignupResponse>("/api/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      skipAuthRefresh: true,
+      includeCredentials: true,
+    }),
+
+  verifyEmail: async (payload: VerifyEmailPayload) => {
+    const res = await request<VerifyEmailResponse>("/api/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      skipAuthRefresh: true,
+      includeCredentials: true,
+    });
+    setAccessToken(res.accessToken);
+    return res;
+  },
+
+  resendOtp: (payload: ResendOtpPayload) =>
+    request<ResendOtpResponse>("/api/auth/resend-otp", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      skipAuthRefresh: true,
+      includeCredentials: true,
+    }),
+
+  login: async (payload: LoginPayload) => {
+    const res = await request<LoginResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      skipAuthRefresh: true,
+      includeCredentials: true,
+    });
+    setAccessToken(res.accessToken);
+    return res;
+  },
+
+  refresh: () => refreshAccessTokenSingleFlight(),
+
+  logout: () =>
+    request<LogoutResponse>("/api/auth/logout", {
+      method: "POST",
+      skipAuthRefresh: true,
+      includeCredentials: true,
+    }),
+
+  getMe: () =>
+    request<MeResponse>("/api/auth/me", {
+      method: "GET",
+      requiresAuth: true,
+      includeCredentials: true,
+    }),
+
+  getGoogleStartUrl: (redirectTo?: string) => {
+    const base = `${API_BASE}/api/auth/google`;
+    if (redirectTo && redirectTo.startsWith("/") && !redirectTo.startsWith("//")) {
+      return `${base}?redirectTo=${encodeURIComponent(redirectTo)}`;
+    }
+    return base;
+  },
+};
+
+export const usersApi = {
+  updateProfile: (payload: UpdateProfilePayload) =>
+    request<UpdateProfileResponse>("/api/users/me", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+      requiresAuth: true,
+      includeCredentials: true,
+    }),
+
+  updatePreferences: (payload: UpdatePreferencesPayload) =>
+    request<UpdatePreferencesResponse>("/api/users/me/preferences", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+      requiresAuth: true,
+      includeCredentials: true,
+    }),
+};
+
 export const newsApi = {
-  getHealth: () => request<HealthResponse>("/api/health"),
+  getHealth: () =>
+    request<HealthResponse>("/api/health", { skipAuthRefresh: true }),
 
   getNews: (category: NewsCategory, page = 1, limit = 9) =>
     request<PaginatedNewsResponse>(
-      `/api/news?category=${encodeURIComponent(category)}&page=${page}&limit=${limit}`
+      `/api/news?category=${encodeURIComponent(category)}&page=${page}&limit=${limit}`,
+      { skipAuthRefresh: true }
     ),
 
-  summarizeArticle: (article: Article) =>
-    request<SummarizeResponse>(`/api/news/${encodeURIComponent(article.id)}/summarize`, {
+  summarizeArticle: (article: Article, summaryLength?: SummaryLength) =>
+    request<SummarizeResponse>("/api/ai/summarize", {
       method: "POST",
       body: JSON.stringify({
-        title: article.title,
-        description: article.description,
-        content: article.content,
+        articleId: article.id,
+        ...(summaryLength ? { summaryLength } : {}),
       }),
+      requiresAuth: true,
+      includeCredentials: true,
     }),
 
   getBookmarks: () =>
-    request<{ bookmarks: SavedBookmark[]; count: number; userId: string }>("/api/bookmarks"),
+    request<{ bookmarks: SavedBookmark[]; count: number; userId?: string }>(
+      "/api/bookmarks",
+      { requiresAuth: true, includeCredentials: true }
+    ),
 
   addBookmark: (article: Article) =>
     request<{ message: string; alreadyExists: boolean; bookmark: SavedBookmark }>(
@@ -84,37 +331,68 @@ export const newsApi = {
       {
         method: "POST",
         body: JSON.stringify({ articleId: article.id, article }),
+        requiresAuth: true,
+        includeCredentials: true,
       }
     ),
 
   removeBookmark: (articleId: string) =>
     request<{ message: string; articleId: string }>(
       `/api/bookmarks/${encodeURIComponent(articleId)}`,
-      { method: "DELETE" }
+      {
+        method: "DELETE",
+        requiresAuth: true,
+        includeCredentials: true,
+      }
     ),
 
   getHistory: () =>
-    request<{ history: HistoryEntry[]; count: number; userId: string }>("/api/history"),
+    request<{ history: HistoryEntry[]; count: number; userId?: string }>(
+      "/api/history",
+      { requiresAuth: true, includeCredentials: true }
+    ),
 
   addToHistory: (article: Article) =>
     request<{ message: string; entry: HistoryEntry }>("/api/history", {
       method: "POST",
       body: JSON.stringify({ articleId: article.id, article }),
+      requiresAuth: true,
+      includeCredentials: true,
     }),
 
   askArticle: (article: Article, question: string) =>
-    request<ArticleChatResponse>("/api/chat/article", {
+    request<ArticleChatResponse>("/api/ai/ask-article", {
       method: "POST",
       body: JSON.stringify({
         articleId: article.id,
         question,
-        articleContext: article,
       }),
+      requiresAuth: true,
+      includeCredentials: true,
     }),
 
-  discoverNews: (query: string, page = 1, limit = 10) =>
-    request<DiscoverChatResponse>("/api/chat/discover", {
+  discoverNews: (
+    query: string,
+    page = 1,
+    limit = 8,
+    category?: NewsCategory
+  ) =>
+    request<DiscoverChatResponse>("/api/ai/discover", {
       method: "POST",
-      body: JSON.stringify({ query, page, limit }),
+      body: JSON.stringify({
+        query,
+        page,
+        limit,
+        ...(category ? { category } : {}),
+      }),
+      requiresAuth: true,
+      includeCredentials: true,
+    }),
+
+  getAiHealth: () =>
+    request<AiHealthResponse>("/api/ai/health", {
+      method: "GET",
+      requiresAuth: true,
+      includeCredentials: true,
     }),
 };

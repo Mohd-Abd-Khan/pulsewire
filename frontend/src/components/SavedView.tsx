@@ -92,7 +92,7 @@ export function SavedView({
             <ArticleSkeleton key={idx} />
           ))}
         </div>
-      ) : items.length === 0 ? (
+      ) : error ? null : items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-12 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-stone-100 text-slate-500">
             {isBookmarks ? (
