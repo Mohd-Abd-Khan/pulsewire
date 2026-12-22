@@ -23,9 +23,14 @@ import type {
   HistoryEntry,
   NewsCategory,
   PaginatedNewsResponse,
+  PersonalizedRecommendationsResponse,
+  RelatedNewsResponse,
   SavedBookmark,
   SummaryLength,
   SummarizeResponse,
+  TrendingCategoryFilter,
+  TrendingTopicsResponse,
+  TrendingWindow,
 } from "../types/news";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -174,7 +179,13 @@ async function executeFetch(
         ? "include"
         : (options.credentials ?? "same-origin"),
     });
-  } catch {
+  } catch (err) {
+    if (
+      options.signal?.aborted ||
+      (err instanceof Error && err.name === "AbortError")
+    ) {
+      throw err;
+    }
     throw new ApiError(
       "Unable to reach the backend server. Please verify the API is running.",
       0
@@ -298,6 +309,18 @@ export const usersApi = {
     }),
 };
 
+export function isValidArticleId(articleId: string | null | undefined): boolean {
+  if (typeof articleId !== "string") {
+    return false;
+  }
+  const trimmed = articleId.trim();
+  return (
+    trimmed.length >= 1 &&
+    trimmed.length <= 256 &&
+    !/[\s\x00-\x1f\x7f]/.test(trimmed)
+  );
+}
+
 export const newsApi = {
   getHealth: () =>
     request<HealthResponse>("/api/health", { skipAuthRefresh: true }),
@@ -307,6 +330,86 @@ export const newsApi = {
       `/api/news?category=${encodeURIComponent(category)}&page=${page}&limit=${limit}`,
       { skipAuthRefresh: true }
     ),
+
+  getRelatedNews: (articleId: string, limit = 5, signal?: AbortSignal) => {
+    if (!isValidArticleId(articleId)) {
+      return Promise.reject(new ApiError("Invalid article identifier.", 400));
+    }
+    const normalizedId = articleId.trim();
+    const numericLimit = Number.isFinite(limit) ? Math.trunc(limit) : 5;
+    const boundedLimit = Math.min(12, Math.max(1, numericLimit));
+    return request<RelatedNewsResponse>(
+      `/api/news/${encodeURIComponent(normalizedId)}/related?limit=${boundedLimit}`,
+      { skipAuthRefresh: true, signal }
+    );
+  },
+
+  getTrendingTopics: async (params?: {
+    window?: TrendingWindow;
+    category?: TrendingCategoryFilter;
+    limit?: number;
+    signal?: AbortSignal;
+  }): Promise<TrendingTopicsResponse> => {
+    const safeWindow: TrendingWindow = params?.window === "7d" ? "7d" : "24h";
+    const allowedCategories: readonly TrendingCategoryFilter[] = [
+      "all",
+      "Tech",
+      "Finance",
+      "Global",
+      "Sports",
+    ];
+    const safeCategory: TrendingCategoryFilter =
+      params?.category && allowedCategories.includes(params.category)
+        ? params.category
+        : "all";
+    const rawLimit = params?.limit ?? 8;
+    const numericLimit = Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 8;
+    const boundedLimit = Math.min(20, Math.max(1, numericLimit));
+
+    const data = await request<TrendingTopicsResponse>(
+      `/api/news/trending?window=${encodeURIComponent(safeWindow)}&category=${encodeURIComponent(safeCategory)}&limit=${boundedLimit}`,
+      { skipAuthRefresh: true, signal: params?.signal }
+    );
+
+    if (!data || typeof data !== "object" || !Array.isArray(data.topics)) {
+      throw new ApiError(
+        "Received an unexpected Trending Topics response format.",
+        502
+      );
+    }
+
+    return data;
+  },
+
+  getRecommendations: async (
+    limit = 10,
+    signal?: AbortSignal
+  ): Promise<PersonalizedRecommendationsResponse> => {
+    const rawLimit = Number.isFinite(limit) ? Math.trunc(limit) : 10;
+    const boundedLimit = Math.min(20, Math.max(1, rawLimit));
+
+    const data = await request<PersonalizedRecommendationsResponse>(
+      `/api/news/recommendations?limit=${boundedLimit}`,
+      {
+        requiresAuth: true,
+        includeCredentials: true,
+        signal,
+      }
+    );
+
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !Array.isArray(data.recommendations)
+    ) {
+      throw new ApiError(
+        "Received an unexpected Recommendations response format.",
+        502
+      );
+    }
+
+    return data;
+  },
 
   summarizeArticle: (article: Article, summaryLength?: SummaryLength) =>
     request<SummarizeResponse>("/api/ai/summarize", {

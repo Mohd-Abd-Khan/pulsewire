@@ -1,48 +1,85 @@
-# PulseWire 2.0 — Internal AI & RAG Service (`ai-service/`)
+# PulseWire 2.0 — Python AI & RAG Service (`ai-service/`)
 
-Internal FastAPI service providing article ingestion, local Sentence Transformers embeddings, persistent ChromaDB vector storage, Gemini-powered grounded Q&A, multi-article RAG news discovery, and adaptive summarization.
+Internal FastAPI microservice providing HTML cleaning, overlapping chunking, Sentence Transformers embeddings, persistent ChromaDB vector storage, Google Gemini RAG synthesis, summarization, and semantic Similar News detection (`127.0.0.1:8000` by default).
 
-> **Security Boundary:** This service is strictly internal and accepts requests only from `backend-node/` via `X-Internal-Secret` (`AI_INTERNAL_SECRET`). It is never exposed directly to the browser frontend.
+> **Internal Boundary:** All `/internal/*` endpoints require `X-Internal-Secret` (`AI_INTERNAL_SECRET`) and are called exclusively by `backend-node/`. Never expose this service directly to browsers.
 
-## Architecture
+For full pipeline details and endpoint contracts, see the central documentation:
+- [Getting Started](../docs/01-Getting-Started.md)
+- [AI & RAG Pipeline](../docs/04-AI-and-RAG.md)
+- [API Reference (Internal AI APIs)](../docs/06-API-Reference.md)
 
-- **Configuration (`app/config.py`):** Pydantic Settings (`AISettings`) reading `.env` lazily.
-- **Chunking & Normalization (`app/services/chunking.py`):** HTML stripping (BeautifulSoup), truncation-marker removal, line deduplication, overlapping sentence-aware chunking, and deterministic chunk IDs (`{article_id}::chunk::{index:04d}`).
-- **Embeddings (`app/services/embeddings.py`):** Thread-safe lazy initialization of `SentenceTransformer` (defaults to `sentence-transformers/all-MiniLM-L6-v2`) with consistent dimensionality verification. Note: first live embedding run downloads model weights into the local HuggingFace cache; startup itself performs zero network downloads.
-- **Vector Store (`app/services/vector_store.py`):** Persistent `ChromaVectorRepository` (`hnsw:space: cosine`) storing chunk metadata (`article_id`, `title`, `url`, `source`, `category`, `published_at`, `chunk_index`, `content_hash`) and supporting atomic replacement on update or deletion.
-- **RAG & Summarization (`app/services/rag_service.py`, `app/services/summarizer_service.py`):**
-  - **Ask the Article:** Uses direct article context for concise pieces (`<= DIRECT_CONTEXT_MAX_CHARS`) and article-isolated ChromaDB retrieval (`where={"article_id": ...}`) for long stories.
-  - **Discover News:** Multi-article vector retrieval across ChromaDB with optional category filter, diversity caps, similarity threshold, and Gemini synthesis with source citations.
-  - **Summarization:** Uses official `google-genai` SDK with `short` / `medium` / `detailed` length targets and falls back safely to sentence extraction strictly from article text if content is minimal or Gemini is unavailable.
-- **Security & Cost Controls (`app/utils/security.py`, `app/prompts/templates.py`):** System/data separation (`system_instruction` + `<article_context>` / `<retrieved_sources>` delimiters), delimiter neutralization against prompt injection, SSRF URL filtering, context char caps, timeouts, and secret redaction.
+---
 
-## Setup & Local Execution
+## Prerequisites & Setup
+
+- **Python** 3.11–3.13
 
 ```bash
 cd ai-service
-uv venv --python 3.13 .venv
-uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
+python -m venv .venv
 ```
 
-Configure `ai-service/.env` based on [ai-service/.env.example](.env.example), then run:
+Activate the virtual environment and install dependencies:
 
-```bash
-.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+- **Windows PowerShell:**
+  ```powershell
+  .\.venv\Scripts\Activate.ps1
+  pip install -e ".[dev]"
+  copy .env.example .env
+  ```
+- **macOS / Linux:**
+  ```bash
+  source .venv/bin/activate
+  pip install -e ".[dev]"
+  cp .env.example .env
+  ```
+
+---
+
+## Environment Configuration
+
+Configure `ai-service/.env` from [.env.example](.env.example):
+
+- **Server & Auth:** `AI_HOST` (`127.0.0.1`), `AI_PORT` (`8000`), `AI_INTERNAL_SECRET` (16+ chars matching `backend-node/.env`), `ENVIRONMENT` (`development`), `LOG_LEVEL` (`INFO`).
+- **Gemini:** `GEMINI_API_KEY` (optional; enables live Gemini generation, otherwise `/internal/ai/summarize` uses extractive fallback), `GEMINI_MODEL` (`gemini-3.5-flash-lite`), `GEMINI_TEMPERATURE` (`0.2`), `GEMINI_MAX_OUTPUT_TOKENS` (`700`), `GEMINI_TIMEOUT_SECONDS` (`20.0`), `GEMINI_MAX_RETRIES` (`1`).
+- **Embeddings & ChromaDB:** `EMBEDDING_MODEL` (`sentence-transformers/all-MiniLM-L6-v2`), `CHROMA_PERSIST_DIR` (`./data/chroma`, alias `CHROMA_PERSIST_DIRECTORY`), `CHROMA_COLLECTION_NAME` (`pulsewire_articles`).
+- **RAG Tuning:** `CHUNK_SIZE_CHARS` (`900`), `CHUNK_OVERLAP_CHARS` (`150`), `DIRECT_CONTEXT_MAX_CHARS` (`1800`), `RAG_TOP_K` (`6`), `RAG_MIN_RELEVANCE_SCORE` (`0.25`), `RAG_MAX_CONTEXT_CHARS` (`8000`), `MAX_INGEST_BATCH_SIZE` (`50`).
+
+---
+
+## Embeddings & ChromaDB Persistence
+
+- **Lazy Model Loading:** Startup performs no network calls. The first live embedding request downloads `sentence-transformers/all-MiniLM-L6-v2` (~90 MB, `384`-dim normalized vectors) into the local HuggingFace cache (`HF_HUB_DISABLE_XET=1` is set automatically).
+- **Persistent Storage:** ChromaDB writes vectors and article metadata under `CHROMA_PERSIST_DIR` (`./data/chroma`) alongside an `O(1)` `pulsewire_articles.stats.json` health sidecar. Run with a single Uvicorn worker (`--workers 1`) to avoid embedded Chroma file-lock conflicts.
+
+---
+
+## Startup
+
+```powershell
+# Windows PowerShell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+# macOS / Linux
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-## Endpoints
+Verify readiness at `http://127.0.0.1:8000/health`.
 
-- `GET /health` — Lightweight service, embedding, Gemini config, and ChromaDB readiness status.
-- `POST /internal/articles/ingest` — Batch clean, chunk, embed, and upsert normalized articles (`X-Internal-Secret` required).
-- `DELETE /internal/articles/{article_id}` — Remove indexed chunks for an article (`X-Internal-Secret` required).
-- `POST /internal/ai/ask-article` — Grounded single-article Q&A (`X-Internal-Secret` required).
-- `POST /internal/ai/discover` — Multi-article RAG discovery (`X-Internal-Secret` required).
-- `POST /internal/ai/summarize` — Gemini summarization with safe extractive fallback (`X-Internal-Secret` required).
+---
 
-## Verification
+## Testing & Verification
 
-```bash
-cd ai-service
-.venv\Scripts\python.exe -m pytest -v
-.venv\Scripts\python.exe -m mypy app tests
+Automated tests use deterministic embedding/Gemini test doubles (**19 automated tests**; not live production integration tests):
+
+```powershell
+.\.venv\Scripts\python.exe -m mypy app      # 22 source files
+.\.venv\Scripts\python.exe -m pytest -q    # 19 automated tests
+```
+
+Optional 30-query live Gemini RAG guardrail evaluation (requires `GEMINI_API_KEY`):
+
+```powershell
+.\.venv\Scripts\python.exe eval/rag_eval.py
 ```

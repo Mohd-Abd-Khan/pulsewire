@@ -6,6 +6,7 @@ from app.config import AISettings
 from app.services.embeddings import EmbeddingBackend, SentenceTransformerEmbeddingService
 from app.services.gemini_client import GeminiBackend, GoogleGeminiService
 from app.services.ingestion import ArticleIngestionService
+from app.services.intelligence import NewsIntelligenceService
 from app.services.rag_service import RagIntelligenceService
 from app.services.retrieval import RetrievalService
 from app.services.summarizer_service import SummarizerService
@@ -20,6 +21,7 @@ class AIServiceContainer:
     gemini: GeminiBackend
     ingestion: ArticleIngestionService
     retrieval: RetrievalService
+    intelligence: NewsIntelligenceService
     rag: RagIntelligenceService
     summarizer: SummarizerService
 
@@ -71,6 +73,11 @@ def build_service_container(
         gemini=gem,
         max_context_chars=settings.rag_max_context_chars,
     )
+    intelligence = NewsIntelligenceService(
+        embedding_service=emb,
+        vector_repo=repo,
+        default_min_similarity=settings.related_min_similarity,
+    )
 
     return AIServiceContainer(
         settings=settings,
@@ -79,6 +86,7 @@ def build_service_container(
         gemini=gem,
         ingestion=ingestion,
         retrieval=retrieval,
+        intelligence=intelligence,
         rag=rag,
         summarizer=summarizer,
     )

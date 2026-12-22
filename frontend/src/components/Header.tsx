@@ -5,6 +5,8 @@ import {
   LogIn,
   LogOut,
   Newspaper,
+  Sparkles,
+  TrendingUp,
   User as UserIcon,
   UserPlus,
 } from "lucide-react";
@@ -42,6 +44,8 @@ export function Header({
     count?: number;
   }[] = [
     { id: "discover", label: "Discover", icon: Compass },
+    { id: "trending", label: "Trending", icon: TrendingUp },
+    { id: "for-you", label: "For You", icon: Sparkles },
     {
       id: "bookmarks",
       label: "Bookmarks",
@@ -85,7 +89,10 @@ export function Header({
           </div>
         </button>
 
-        <nav className="flex items-center gap-1 rounded-xl border border-stone-200 bg-stone-100/80 p-1 dark:border-slate-800 dark:bg-slate-800/80">
+        <nav
+          aria-label="Primary navigation"
+          className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-stone-100/80 p-1 dark:border-slate-800 dark:bg-slate-800/80"
+        >
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeView === item.id;
@@ -93,6 +100,7 @@ export function Header({
               <button
                 key={item.id}
                 type="button"
+                aria-current={isActive ? "page" : undefined}
                 onClick={() => onSelectView(item.id)}
                 className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
                   isActive

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bookmark,
   Check,
@@ -11,6 +11,7 @@ import {
 import type { Article } from "../types/news";
 import { formatExactTimestamp } from "../utils/format";
 import { ArticleChatbot } from "./ArticleChatbot";
+import { SimilarNewsSection } from "./SimilarNewsSection";
 
 interface ReadingModalProps {
   article: Article | null;
@@ -20,6 +21,7 @@ interface ReadingModalProps {
   onClose: () => void;
   onToggleBookmark: (article: Article) => void;
   onAddToHistory: (article: Article) => void;
+  onSelectArticle?: (article: Article) => void;
   onRequireSignIn?: () => void;
 }
 
@@ -31,12 +33,17 @@ export function ReadingModal({
   onClose,
   onToggleBookmark,
   onAddToHistory,
+  onSelectArticle,
   onRequireSignIn,
 }: ReadingModalProps) {
   const [imgError, setImgError] = useState(false);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setImgError(false);
+    if (typeof bodyScrollRef.current?.scrollTo === "function") {
+      bodyScrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }, [article?.id]);
 
   useEffect(() => {
@@ -100,7 +107,10 @@ export function ReadingModal({
         </div>
 
         {/* Body */}
-        <div className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12">
+        <div
+          ref={bodyScrollRef}
+          className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12"
+        >
           {/* Left: Article reader */}
           <div className="p-5 sm:p-8 lg:col-span-7 lg:border-r lg:border-stone-200">
             <h1
@@ -211,6 +221,11 @@ export function ReadingModal({
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             </div>
+
+            <SimilarNewsSection
+              articleId={article.id}
+              onSelectArticle={onSelectArticle}
+            />
           </div>
 
           {/* Right: Feature 1 - Ask This Article */}

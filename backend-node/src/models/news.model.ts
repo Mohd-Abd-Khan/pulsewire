@@ -94,3 +94,92 @@ export interface NewsApiRawArticle {
   author?: unknown;
   source?: unknown;
 }
+
+export type TrendingWindow = "24h" | "7d";
+export type TrendingCategoryFilter = NewsCategory | "all";
+export type TrendingDataSource = "providers" | "providers+cache" | "cache_fallback";
+
+export interface TrendingScoreBreakdown {
+  volume: number;
+  sourceDiversity: number;
+  recency: number;
+  temporalSpread: number;
+  categoryRelevance: number;
+}
+
+export interface TrendingTopic {
+  topic: string;
+  normalizedKey: string;
+  category: NewsCategory | "Mixed";
+  articleCount: number;
+  distinctSourceCount: number;
+  sources: string[];
+  trendScore: number;
+  scoreBreakdown: TrendingScoreBreakdown;
+  latestPublishedAt: string;
+  representativeArticle: Article;
+  relatedArticleIds: string[];
+  sampleArticles: Article[];
+}
+
+export interface TrendingWindowCoverage {
+  requestedWindow: TrendingWindow;
+  oldestArticleAt: string | null;
+  newestArticleAt: string | null;
+  actualSpanHours: number;
+  isPartialCoverage: boolean;
+  notice: string | null;
+}
+
+export interface TrendingTopicsResponse {
+  topics: TrendingTopic[];
+  window: TrendingWindow;
+  category: TrendingCategoryFilter;
+  limit: number;
+  totalTopics: number;
+  articlesAnalyzed: number;
+  deduplicatedArticlesCount: number;
+  generatedAt: string;
+  cacheHit: boolean;
+  dataSource: TrendingDataSource;
+  providers?: Record<NewsProviderName, ProviderFetchMetadata>;
+  windowCoverage: TrendingWindowCoverage;
+}
+
+export type RecommendationSignalType =
+  | "preferred_category"
+  | "preferred_topic"
+  | "bookmark_category"
+  | "bookmark_topic"
+  | "history_category"
+  | "history_topic"
+  | "recency"
+  | "general_fallback";
+
+export interface RecommendedArticleItem {
+  article: Article;
+  score: number;
+  explanation: string;
+  matchedSignals: RecommendationSignalType[];
+}
+
+export type RecommendationPersonalizationMode =
+  | "personalized"
+  | "preferences_fallback"
+  | "general_fallback";
+
+export interface PersonalizedRecommendationsResponse {
+  recommendations: RecommendedArticleItem[];
+  totalResults: number;
+  limit: number;
+  mode: RecommendationPersonalizationMode;
+  excludedCount: number;
+  candidatesEvaluated: number;
+  generatedAt: string;
+  weights: {
+    explicitPreferences: number;
+    bookmarkAffinity: number;
+    historyAffinity: number;
+    recency: number;
+  };
+}

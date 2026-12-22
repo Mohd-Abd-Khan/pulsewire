@@ -14,6 +14,10 @@ import type {
   NewsProviderName,
   PaginatedNewsResponse,
   ProviderFetchMetadata,
+  TrendingCategoryFilter,
+  TrendingDataSource,
+  TrendingTopicsResponse,
+  TrendingWindow,
 } from "../models/news.model";
 import { AppError } from "../utils/AppError";
 import {
@@ -22,7 +26,9 @@ import {
 } from "../utils/articleNormalization";
 import {
   AiClient,
+  createAiClient,
   ingestArticlesInBackground,
+  RelatedArticleItem,
 } from "./aiClient.service";
 import {
   ArticleCache,
@@ -35,10 +41,21 @@ import {
   NEWSAPI_MAX_PAGE_SIZE,
   NewsApiProvider,
 } from "./newsapi.provider";
+import {
+  analyzeTrendingTopics,
+  MAX_TRENDING_ARTICLES_PROCESSED,
+} from "./trendingTopics.service";
 
 export const COMBINED_FEED_CACHE_TTL_MS = 60_000;
+export const TRENDING_CACHE_TTL_MS = 120_000;
 export const MAX_COMBINED_FEED_CACHE_ENTRIES = 200;
 export const GNEWS_MAX_PAGE_SIZE = 20;
+const ALL_NEWS_CATEGORIES: readonly NewsCategory[] = [
+  "Tech",
+  "Finance",
+  "Global",
+  "Sports",
+];
 
 export interface NewsObservabilityEvent {
   event: "news_aggregation" | "news_provider_degraded";
@@ -67,6 +84,7 @@ export interface NewsServiceDeps {
   db?: Db;
   now?: () => number;
   feedCacheTtlMs?: number;
+  trendingCacheTtlMs?: number;
   maxFeedCacheEntries?: number;
   logger?: NewsLogger;
 }
@@ -135,11 +153,40 @@ function clonePaginatedResponse(
   };
 }
 
+export interface RelatedNewsResponse {
+  articleId: string;
+  relatedArticles: RelatedArticleItem[];
+  totalResults: number;
+  minSimilarityApplied: number;
+  embeddingReused: boolean;
+}
+
+interface CachedRelatedEntry {
+  cachedAtMs: number;
+  response: RelatedNewsResponse;
+}
+
+interface CachedTrendingEntry {
+  cachedAtMs: number;
+  response: TrendingTopicsResponse;
+}
+
+export interface GetTrendingTopicsInput {
+  window: TrendingWindow;
+  category: TrendingCategoryFilter;
+  limit: number;
+}
+
 export interface NewsService {
   getCategoryNewsFeed(
     input: GetCategoryNewsFeedInput
   ): Promise<PaginatedNewsResponse>;
   getArticleDetail(articleId: string): Promise<Article>;
+  getRelatedArticles(input: {
+    articleId: string;
+    limit: number;
+  }): Promise<RelatedNewsResponse>;
+  getTrendingTopics(input: GetTrendingTopicsInput): Promise<TrendingTopicsResponse>;
   clearFeedCache(): void;
   getFeedCacheSize(): number;
 }
@@ -147,12 +194,148 @@ export interface NewsService {
 export function createNewsService(deps?: NewsServiceDeps): NewsService {
   const nowImpl = deps?.now ?? (() => Date.now());
   const cacheTtlMs = deps?.feedCacheTtlMs ?? COMBINED_FEED_CACHE_TTL_MS;
+  const trendingCacheTtlMs = deps?.trendingCacheTtlMs ?? TRENDING_CACHE_TTL_MS;
   const maxCacheEntries =
     deps?.maxFeedCacheEntries ?? MAX_COMBINED_FEED_CACHE_ENTRIES;
   const gnewsProvider = deps?.gnewsProvider ?? defaultGNewsProvider;
   const newsApiProvider = deps?.newsApiProvider ?? defaultNewsApiProvider;
 
   const combinedFeedCache = new Map<string, CachedCombinedEntry>();
+  const relatedCache = new Map<string, CachedRelatedEntry>();
+  const trendingCache = new Map<string, CachedTrendingEntry>();
+  const inFlightTrending = new Map<string, Promise<TrendingTopicsResponse>>();
+
+  function cloneTrendingResponse(
+    res: TrendingTopicsResponse,
+    limit: number,
+    cacheHit: boolean
+  ): TrendingTopicsResponse {
+    const slicedTopics = res.topics.slice(0, limit).map((topic) => ({
+      ...topic,
+      sources: [...topic.sources],
+      scoreBreakdown: { ...topic.scoreBreakdown },
+      representativeArticle: { ...topic.representativeArticle },
+      relatedArticleIds: [...topic.relatedArticleIds],
+      sampleArticles: topic.sampleArticles.map((art) => ({ ...art })),
+    }));
+    return {
+      ...res,
+      limit,
+      totalTopics: slicedTopics.length,
+      cacheHit,
+      topics: slicedTopics,
+      providers: res.providers
+        ? {
+            gnews: { ...res.providers.gnews },
+            newsapi: { ...res.providers.newsapi },
+          }
+        : undefined,
+      windowCoverage: { ...res.windowCoverage },
+    };
+  }
+
+  function pruneExpiredTrendingCache(currentMs: number): void {
+    for (const [key, entry] of trendingCache.entries()) {
+      if (currentMs - entry.cachedAtMs >= trendingCacheTtlMs) {
+        trendingCache.delete(key);
+      }
+    }
+  }
+
+  function getCachedTrendingResponse(
+    cacheKey: string,
+    limit: number,
+    currentMs: number
+  ): TrendingTopicsResponse | null {
+    const entry = trendingCache.get(cacheKey);
+    if (!entry) {
+      return null;
+    }
+    if (currentMs - entry.cachedAtMs >= trendingCacheTtlMs) {
+      trendingCache.delete(cacheKey);
+      return null;
+    }
+    return cloneTrendingResponse(entry.response, limit, true);
+  }
+
+  function storeTrendingResponse(
+    cacheKey: string,
+    currentMs: number,
+    response: TrendingTopicsResponse
+  ): void {
+    pruneExpiredTrendingCache(currentMs);
+    if (trendingCache.has(cacheKey)) {
+      trendingCache.delete(cacheKey);
+    }
+    trendingCache.set(cacheKey, {
+      cachedAtMs: currentMs,
+      response: cloneTrendingResponse(response, 20, false),
+    });
+
+    while (trendingCache.size > maxCacheEntries) {
+      const oldestKey = trendingCache.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      trendingCache.delete(oldestKey);
+    }
+  }
+
+  function pruneExpiredRelatedCache(currentMs: number): void {
+    for (const [key, entry] of relatedCache.entries()) {
+      if (currentMs - entry.cachedAtMs >= cacheTtlMs) {
+        relatedCache.delete(key);
+      }
+    }
+  }
+
+  function cloneRelatedResponse(res: RelatedNewsResponse): RelatedNewsResponse {
+    return {
+      ...res,
+      relatedArticles: res.relatedArticles.map((item) => ({
+        ...item,
+        article: { ...item.article },
+      })),
+    };
+  }
+
+  function getCachedRelatedResponse(
+    cacheKey: string,
+    currentMs: number
+  ): RelatedNewsResponse | null {
+    const entry = relatedCache.get(cacheKey);
+    if (!entry) {
+      return null;
+    }
+    if (currentMs - entry.cachedAtMs >= cacheTtlMs) {
+      relatedCache.delete(cacheKey);
+      return null;
+    }
+    return cloneRelatedResponse(entry.response);
+  }
+
+  function storeRelatedResponse(
+    cacheKey: string,
+    currentMs: number,
+    response: RelatedNewsResponse
+  ): void {
+    pruneExpiredRelatedCache(currentMs);
+    if (relatedCache.has(cacheKey)) {
+      relatedCache.delete(cacheKey);
+    }
+    relatedCache.set(cacheKey, {
+      cachedAtMs: currentMs,
+      response: cloneRelatedResponse(response),
+    });
+
+    while (relatedCache.size > maxCacheEntries) {
+      const oldestKey = relatedCache.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      relatedCache.delete(oldestKey);
+    }
+  }
 
   function pruneExpiredCache(currentMs: number): void {
     for (const [key, entry] of combinedFeedCache.entries()) {
@@ -200,7 +383,7 @@ export function createNewsService(deps?: NewsServiceDeps): NewsService {
     }
   }
 
-  return {
+  const service: NewsService = {
     async getCategoryNewsFeed(
       input: GetCategoryNewsFeedInput
     ): Promise<PaginatedNewsResponse> {
@@ -496,14 +679,224 @@ export function createNewsService(deps?: NewsServiceDeps): NewsService {
       return article;
     },
 
+    async getRelatedArticles(input: {
+      articleId: string;
+      limit: number;
+    }): Promise<RelatedNewsResponse> {
+      const cacheKey = `related:${input.articleId}:${input.limit}`;
+      const cachedHit = getCachedRelatedResponse(cacheKey, nowImpl());
+      if (cachedHit) {
+        return cachedHit;
+      }
+
+      const config = deps?.config ?? loadEnvConfig();
+      const targetCache = deps?.articleCache ?? defaultArticleCache;
+      const aiClient = deps?.aiClient ?? createAiClient({ config });
+      if (!aiClient.isConfigured()) {
+        throw new AppError(
+          "Semantic related-news service is currently unavailable.",
+          503
+        );
+      }
+
+      const cachedArticle = targetCache.get(input.articleId) ?? undefined;
+      const aiResult = await aiClient.getRelatedArticles({
+        articleId: input.articleId,
+        article: cachedArticle,
+        limit: input.limit,
+      });
+
+      if (aiResult.sourceFound === false) {
+        throw new AppError(
+          "Article not found in active feed cache or indexed records.",
+          404
+        );
+      }
+
+      const relatedArticles = (aiResult.relatedArticles ?? [])
+        .filter((item) => item?.article?.id && item.article.id !== input.articleId)
+        .slice(0, input.limit);
+
+      const response: RelatedNewsResponse = {
+        articleId: input.articleId,
+        relatedArticles,
+        totalResults: relatedArticles.length,
+        minSimilarityApplied: aiResult.minSimilarityApplied,
+        embeddingReused: Boolean(aiResult.embeddingReused),
+      };
+
+      storeRelatedResponse(cacheKey, nowImpl(), response);
+      return cloneRelatedResponse(response);
+    },
+
+    async getTrendingTopics(
+      input: GetTrendingTopicsInput
+    ): Promise<TrendingTopicsResponse> {
+      const config = deps?.config ?? loadEnvConfig();
+      const gnewsConfig = tryValidateGNews(config);
+      const newsApiConfig = tryValidateNewsApi(config);
+      const targetCache = deps?.articleCache ?? defaultArticleCache;
+
+      const modeKey = `${gnewsConfig ? "g" : "-"}${newsApiConfig ? `n:${newsApiConfig.newsApiCountry}` : "-"}`;
+      const cacheKey = `trending:${input.window}:${input.category}:${modeKey}`;
+
+      const cachedHit = getCachedTrendingResponse(
+        cacheKey,
+        input.limit,
+        nowImpl()
+      );
+      if (cachedHit) {
+        return cachedHit;
+      }
+
+      const existingInFlight = inFlightTrending.get(cacheKey);
+      if (existingInFlight) {
+        const sharedResult = await existingInFlight;
+        return cloneTrendingResponse(sharedResult, input.limit, false);
+      }
+
+      const computePromise = (async (): Promise<TrendingTopicsResponse> => {
+        const targetCategories: readonly NewsCategory[] =
+          input.category === "all" ? ALL_NEWS_CATEGORIES : [input.category];
+
+        const feedArticles: Article[] = [];
+        let firstProviderFailure: unknown = null;
+        let succeededFeeds = 0;
+
+        const aggregatedProviders: Record<
+          NewsProviderName,
+          ProviderFetchMetadata
+        > = {
+          gnews: { status: gnewsConfig ? "failed" : "unconfigured", count: 0 },
+          newsapi: {
+            status: newsApiConfig ? "failed" : "unconfigured",
+            count: 0,
+          },
+        };
+
+        if (gnewsConfig || newsApiConfig) {
+          const settledFeeds = await Promise.allSettled(
+            targetCategories.map((cat) =>
+              service.getCategoryNewsFeed({
+                category: cat,
+                page: 1,
+                limit: 20,
+              })
+            )
+          );
+
+          for (const outcome of settledFeeds) {
+            if (outcome.status === "fulfilled") {
+              succeededFeeds += 1;
+              feedArticles.push(...outcome.value.articles);
+              const provMeta = outcome.value.providers;
+              if (provMeta) {
+                for (const name of ["gnews", "newsapi"] as const) {
+                  if (provMeta[name].status === "ok") {
+                    aggregatedProviders[name] = {
+                      status: "ok",
+                      count:
+                        aggregatedProviders[name].count + provMeta[name].count,
+                    };
+                  }
+                }
+              }
+            } else if (!firstProviderFailure) {
+              firstProviderFailure = outcome.reason;
+            }
+          }
+        }
+
+        const cachedRecent = targetCache
+          .getRecent(MAX_TRENDING_ARTICLES_PROCESSED)
+          .filter(
+            (art) =>
+              input.category === "all" || art.category === input.category
+          );
+
+        if (succeededFeeds === 0 && cachedRecent.length === 0) {
+          if (firstProviderFailure instanceof AppError) {
+            throw firstProviderFailure;
+          }
+          if (!gnewsConfig && !newsApiConfig) {
+            throw new AppError(
+              "No news provider API key is configured. Set GNEWS_API_KEY or NEWS_API_KEY.",
+              503
+            );
+          }
+          throw new AppError(
+            "Unable to compute trending topics because upstream news providers failed.",
+            502
+          );
+        }
+
+        const feedIdSet = new Set(feedArticles.map((art) => art.id));
+        const extraFromCache = cachedRecent.filter(
+          (art) => !feedIdSet.has(art.id)
+        );
+        const combinedCandidates = [...feedArticles, ...extraFromCache];
+
+        let dataSource: TrendingDataSource = "providers";
+        if (succeededFeeds === 0) {
+          dataSource = "cache_fallback";
+        } else if (extraFromCache.length > 0) {
+          dataSource = "providers+cache";
+        }
+
+        const currentMs = nowImpl();
+        const analysis = analyzeTrendingTopics(combinedCandidates, {
+          window: input.window,
+          category: input.category,
+          limit: 20,
+          nowMs: currentMs,
+        });
+
+        const fullResponse: TrendingTopicsResponse = {
+          topics: analysis.topics,
+          window: input.window,
+          category: input.category,
+          limit: 20,
+          totalTopics: analysis.topics.length,
+          articlesAnalyzed: analysis.articlesAnalyzed,
+          deduplicatedArticlesCount: analysis.deduplicatedArticlesCount,
+          generatedAt: new Date(currentMs).toISOString().replace(/\.\d{3}Z$/, "Z"),
+          cacheHit: false,
+          dataSource,
+          providers: aggregatedProviders,
+          windowCoverage: analysis.windowCoverage,
+        };
+
+        // Only cache full results when upstream succeeded (or providers are unconfigured in cache-only mode)
+        if (
+          succeededFeeds === targetCategories.length ||
+          (!gnewsConfig && !newsApiConfig)
+        ) {
+          storeTrendingResponse(cacheKey, currentMs, fullResponse);
+        }
+
+        return fullResponse;
+      })().finally(() => {
+        inFlightTrending.delete(cacheKey);
+      });
+
+      inFlightTrending.set(cacheKey, computePromise);
+      const computed = await computePromise;
+      return cloneTrendingResponse(computed, input.limit, false);
+    },
+
     clearFeedCache(): void {
       combinedFeedCache.clear();
+      relatedCache.clear();
+      trendingCache.clear();
+      inFlightTrending.clear();
     },
 
     getFeedCacheSize(): number {
       return combinedFeedCache.size;
     },
   };
+
+  return service;
 }
 
 export const defaultNewsService = createNewsService();
@@ -526,4 +919,15 @@ export async function getArticleDetail(
     return defaultNewsService.getArticleDetail(articleId);
   }
   return createNewsService(deps).getArticleDetail(articleId);
+}
+
+export async function getRelatedArticles(
+  input: { articleId: string; limit?: number },
+  deps?: NewsServiceDeps
+): Promise<RelatedNewsResponse> {
+  const payload = { articleId: input.articleId, limit: input.limit ?? 5 };
+  if (!deps) {
+    return defaultNewsService.getRelatedArticles(payload);
+  }
+  return createNewsService(deps).getRelatedArticles(payload);
 }

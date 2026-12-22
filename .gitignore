@@ -26,3 +26,18 @@ dist-ssr/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Python caches and type checking
+.mypy_cache/
+
+# Local databases and logs
+*.db
+*.sqlite*
+*.log
+
+# Test coverage
+coverage/
+
+# Local AI service data
+ai-service/data/
+**/chroma_data/

@@ -185,3 +185,35 @@ class HealthResponse(BaseModel):
     indexedChunksCount: int
     indexedArticlesCount: int
     timestamp: str
+
+
+class RelatedArticlesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    articleId: str = Field(..., min_length=1, max_length=256)
+    article: ArticleInput | None = Field(default=None)
+    limit: int = Field(default=5, ge=1, le=12)
+    minSimilarity: float | None = Field(default=None, ge=-1.0, le=1.0)
+
+    @field_validator("articleId")
+    @classmethod
+    def sanitize_article_id(cls, value: str) -> str:
+        cleaned = strip_control_chars(value)
+        if not cleaned or any(ch.isspace() for ch in cleaned):
+            raise ValueError("Invalid articleId.")
+        return cleaned
+
+
+class RelatedArticleItem(BaseModel):
+    article: ArticleInput
+    similarityScore: float = Field(..., ge=-1.0, le=1.0)
+    matchedSnippet: str = Field(default="")
+
+
+class RelatedArticlesResponse(BaseModel):
+    sourceArticleId: str
+    sourceFound: bool = True
+    relatedArticles: list[RelatedArticleItem] = Field(default_factory=list)
+    totalResults: int = 0
+    embeddingReused: bool = False
+    minSimilarityApplied: float

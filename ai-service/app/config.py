@@ -51,6 +51,8 @@ class AISettings(BaseSettings):
     rag_min_relevance_score: float = Field(default=0.25, ge=-1.0, le=1.0)
     rag_max_context_chars: int = Field(default=8000, ge=1000, le=32000)
     max_ingest_batch_size: int = Field(default=50, ge=1, le=200)
+    related_min_similarity: float = Field(default=0.35, ge=-1.0, le=1.0)
+    related_default_limit: int = Field(default=5, ge=1, le=12)
 
     @field_validator("chunk_overlap_chars")
     @classmethod

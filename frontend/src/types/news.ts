@@ -25,6 +25,8 @@ export interface EvaluationSummary {
 
 export type AppView =
   | "discover"
+  | "trending"
+  | "for-you"
   | "bookmarks"
   | "history"
   | "login"
@@ -114,6 +116,115 @@ export interface DiscoverChatResponse {
   provider: string;
   mode: string;
   evaluation?: EvaluationSummary;
+}
+
+export interface RelatedArticleItem {
+  article: Article;
+  similarityScore: number;
+  matchedSnippet: string;
+}
+
+export interface RelatedNewsResponse {
+  articleId: string;
+  relatedArticles: RelatedArticleItem[];
+  totalResults: number;
+  minSimilarityApplied: number;
+  embeddingReused: boolean;
+}
+
+export type TrendingWindow = "24h" | "7d";
+export type TrendingCategoryFilter = NewsCategory | "all";
+
+export interface TrendingScoreBreakdown {
+  volume: number;
+  sourceDiversity: number;
+  recency: number;
+  temporalSpread: number;
+  categoryRelevance: number;
+}
+
+export interface TrendingTopic {
+  topic: string;
+  normalizedKey?: string;
+  category: NewsCategory | "Mixed" | string;
+  articleCount: number;
+  distinctSourceCount: number;
+  sources: string[];
+  trendScore: number;
+  scoreBreakdown?: TrendingScoreBreakdown;
+  latestPublishedAt: string;
+  representativeArticle?: Article | null;
+  relatedArticleIds: string[];
+  sampleArticles: Article[];
+}
+
+export interface TrendingWindowCoverage {
+  requestedWindow: TrendingWindow;
+  oldestArticleAt: string | null;
+  newestArticleAt: string | null;
+  actualSpanHours: number;
+  isPartialCoverage: boolean;
+  notice: string | null;
+}
+
+export interface TrendingTopicsResponse {
+  topics: TrendingTopic[];
+  window: TrendingWindow;
+  category: TrendingCategoryFilter;
+  limit: number;
+  totalTopics: number;
+  articlesAnalyzed: number;
+  deduplicatedArticlesCount: number;
+  generatedAt: string;
+  cacheHit: boolean;
+  dataSource: "providers" | "providers+cache" | "cache_fallback" | string;
+  providers?: Record<
+    string,
+    {
+      status: string;
+      count: number;
+      note?: string;
+    }
+  >;
+  windowCoverage?: TrendingWindowCoverage | null;
+}
+
+export type RecommendationSignalType =
+  | "preferred_category"
+  | "preferred_topic"
+  | "bookmark_category"
+  | "bookmark_topic"
+  | "history_category"
+  | "history_topic"
+  | "recency"
+  | "general_fallback";
+
+export type RecommendationPersonalizationMode =
+  | "personalized"
+  | "preferences_fallback"
+  | "general_fallback";
+
+export interface RecommendedArticleItem {
+  article: Article;
+  score: number;
+  explanation: string;
+  matchedSignals: RecommendationSignalType[];
+}
+
+export interface PersonalizedRecommendationsResponse {
+  recommendations: RecommendedArticleItem[];
+  totalResults: number;
+  limit: number;
+  mode: RecommendationPersonalizationMode | string;
+  excludedCount: number;
+  candidatesEvaluated: number;
+  generatedAt: string;
+  weights?: {
+    explicitPreferences: number;
+    bookmarkAffinity: number;
+    historyAffinity: number;
+    recency: number;
+  };
 }
 
 export interface AiHealthResponse {

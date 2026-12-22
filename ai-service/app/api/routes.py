@@ -16,6 +16,8 @@ from app.schemas import (
     HealthResponse,
     IngestArticlesRequest,
     IngestArticlesResponse,
+    RelatedArticlesRequest,
+    RelatedArticlesResponse,
     SummarizeRequest,
     SummarizeResponse,
 )
@@ -25,6 +27,7 @@ from app.services.gemini_client import (
     GeminiTimeoutError,
     GeminiUnavailableError,
 )
+from app.services.intelligence import IntelligenceUnavailableError
 from app.utils.security import verify_internal_secret
 
 router = APIRouter()
@@ -198,3 +201,22 @@ async def summarize_article(
     container: AIServiceContainer = Depends(get_container),
 ) -> SummarizeResponse:
     return await container.summarizer.summarize(payload)
+
+
+@router.post(
+    "/internal/intelligence/related",
+    response_model=RelatedArticlesResponse,
+    dependencies=[Depends(verify_internal_secret)],
+    tags=["internal-intelligence"],
+)
+async def find_related_articles(
+    payload: RelatedArticlesRequest,
+    container: AIServiceContainer = Depends(get_container),
+) -> RelatedArticlesResponse:
+    try:
+        return container.intelligence.find_related_articles(payload)
+    except IntelligenceUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Semantic similarity service is temporarily unavailable.",
+        ) from exc

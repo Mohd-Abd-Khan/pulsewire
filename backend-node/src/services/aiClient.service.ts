@@ -99,10 +99,31 @@ export interface SummarizeAiPayload {
   evaluation: EvaluationSummary;
 }
 
+export interface RelatedArticleItem {
+  article: Article;
+  similarityScore: number;
+  matchedSnippet: string;
+}
+
+export interface RelatedArticlesAiPayload {
+  sourceArticleId: string;
+  sourceFound: boolean;
+  relatedArticles: RelatedArticleItem[];
+  totalResults: number;
+  embeddingReused: boolean;
+  minSimilarityApplied: number;
+}
+
 export interface AiClient {
   isConfigured(): boolean;
   getHealth(): Promise<PythonHealthPayload>;
   getArticleById(articleId: string): Promise<Article | null>;
+  getRelatedArticles(input: {
+    articleId: string;
+    article?: Article;
+    limit?: number;
+    minSimilarity?: number;
+  }): Promise<RelatedArticlesAiPayload>;
   ingestArticles(
     articles: readonly Article[],
     replaceExisting?: boolean
@@ -314,6 +335,22 @@ export function createAiClient(deps?: AiClientDeps): AiClient {
         }
         return null;
       }
+    },
+
+    getRelatedArticles(input: {
+      articleId: string;
+      article?: Article;
+      limit?: number;
+      minSimilarity?: number;
+    }): Promise<RelatedArticlesAiPayload> {
+      return requestJson<RelatedArticlesAiPayload>(
+        "/internal/intelligence/related",
+        {
+          method: "POST",
+          body: input,
+          requireSecret: true,
+        }
+      );
     },
 
     ingestArticles(

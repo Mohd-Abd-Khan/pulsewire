@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +26,8 @@ class VectorRepository(Protocol):
     def get_article_content_hash(self, article_id: str) -> str | None: ...
 
     def get_article_metadata(self, article_id: str) -> ArticleInput | None: ...
+
+    def get_article_embedding(self, article_id: str) -> list[float] | None: ...
 
     def replace_article_chunks(
         self,
@@ -237,6 +240,58 @@ class ChromaVectorRepository:
             url=url,
             hasFullContent=bool(primary.get("has_full_content", False)),
         )
+
+    def get_article_embedding(self, article_id: str) -> list[float] | None:
+        """Reuse stored chunk embedding(s) for an indexed article without re-running model inference."""
+        collection = self._ensure_collection()
+        result = collection.get(
+            where={"article_id": article_id},
+            include=["embeddings", "metadatas"],
+        )
+        raw_embeddings = result.get("embeddings")
+        if raw_embeddings is None or len(raw_embeddings) == 0:
+            return None
+
+        metas = result.get("metadatas") or []
+        vectors_with_index: list[tuple[int, list[float]]] = []
+        for idx, raw_vec in enumerate(raw_embeddings):
+            if raw_vec is None:
+                continue
+            vec = [float(x) for x in raw_vec]
+            if not vec:
+                continue
+            chunk_idx = idx
+            if idx < len(metas) and isinstance(metas[idx], dict):
+                chunk_idx = int(metas[idx].get("chunk_index", idx))
+            vectors_with_index.append((chunk_idx, vec))
+
+        if not vectors_with_index:
+            return None
+
+        vectors_with_index.sort(key=lambda item: item[0])
+        dim = len(vectors_with_index[0][1])
+        if dim == 0:
+            return None
+
+        if len(vectors_with_index) == 1:
+            pooled = list(vectors_with_index[0][1])
+        else:
+            pooled = [0.0] * dim
+            valid_count = 0
+            for _, vec in vectors_with_index:
+                if len(vec) != dim:
+                    continue
+                valid_count += 1
+                for i, val in enumerate(vec):
+                    pooled[i] += val
+            if valid_count == 0:
+                return None
+            pooled = [v / valid_count for v in pooled]
+
+        norm = math.sqrt(sum(v * v for v in pooled))
+        if norm <= 0.0:
+            return None
+        return [v / norm for v in pooled]
 
     def replace_article_chunks(
         self,

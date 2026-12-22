@@ -13,7 +13,12 @@ import { DiscoveryChat } from "./components/DiscoveryChat";
 import { Header } from "./components/Header";
 import { ProfilePreferencesView } from "./components/profile/ProfilePreferencesView";
 import { ReadingModal } from "./components/ReadingModal";
+import {
+  RecommendationsView,
+  clearRecommendationsCache,
+} from "./components/RecommendationsView";
 import { SavedView } from "./components/SavedView";
+import { TrendingView } from "./components/TrendingView";
 import { useAuth } from "./context/AuthContext";
 import { useInfiniteScroll } from "./hooks/useInfiniteScroll";
 import type {
@@ -37,6 +42,10 @@ const PAGE_LIMIT = 9;
 
 function viewFromPathname(pathname: string): AppView {
   switch (pathname) {
+    case "/trending":
+      return "trending";
+    case "/for-you":
+      return "for-you";
     case "/login":
       return "login";
     case "/signup":
@@ -58,6 +67,10 @@ function viewFromPathname(pathname: string): AppView {
 
 function pathnameForView(view: AppView): string {
   switch (view) {
+    case "trending":
+      return "/trending";
+    case "for-you":
+      return "/for-you";
     case "login":
       return "/login";
     case "signup":
@@ -230,6 +243,7 @@ export function App() {
     setHistoryLoading(false);
     setSummaries({});
     setSelectedArticle(null);
+    clearRecommendationsCache();
     userSelectedCategoryRef.current = false;
   }, []);
 
@@ -317,13 +331,22 @@ export function App() {
   const handleSelectView = useCallback(
     (view: AppView) => {
       if (
-        (view === "bookmarks" || view === "history" || view === "profile") &&
+        (view === "bookmarks" ||
+          view === "history" ||
+          view === "profile" ||
+          view === "for-you") &&
         authStatus !== "initializing" &&
         !isAuthenticated
       ) {
         setPostAuthView(view);
         setLoginReason(
-          `Sign in to access your ${view === "profile" ? "profile & preferences" : view}.`
+          `Sign in to access your ${
+            view === "profile"
+              ? "profile & preferences"
+              : view === "for-you"
+                ? "personalized For You feed"
+                : view
+          }.`
         );
         navigateTo("login");
         return;
@@ -410,6 +433,7 @@ export function App() {
           setBookmarks((prev) =>
             prev.filter((item) => item.articleId !== article.id)
           );
+          clearRecommendationsCache();
           showToast("success", "Removed from bookmarks.");
         } else {
           const res = await newsApi.addBookmark(article);
@@ -417,6 +441,7 @@ export function App() {
             const filtered = prev.filter((item) => item.articleId !== article.id);
             return [res.bookmark, ...filtered];
           });
+          clearRecommendationsCache();
           showToast(
             "success",
             res.alreadyExists ? "Already in bookmarks." : "Saved to bookmarks."
@@ -764,6 +789,45 @@ export function App() {
         </>
       )}
 
+      {activeView === "trending" && (
+        <TrendingView
+          isAuthenticated={isAuthenticated}
+          bookmarkedIds={bookmarkedIds}
+          summaries={summaries}
+          onOpenArticle={handleOpenArticle}
+          onToggleBookmark={handleToggleBookmark}
+          onSummarize={handleSummarize}
+        />
+      )}
+
+      {activeView === "for-you" && (
+        <main className="flex-1">
+          <ProtectedRoute
+            onRequireAuth={() => {
+              setPostAuthView("for-you");
+              setLoginReason("Sign in to view personalized recommendations.");
+              navigateTo("login", { replace: true });
+            }}
+          >
+            <RecommendationsView
+              userId={user?.id ?? ""}
+              isAuthenticated={isAuthenticated}
+              bookmarkedIds={bookmarkedIds}
+              summaries={summaries}
+              onOpenArticle={handleOpenArticle}
+              onToggleBookmark={handleToggleBookmark}
+              onSummarize={handleSummarize}
+              onRequireSignIn={() => {
+                setPostAuthView("for-you");
+                setLoginReason("Sign in to view personalized recommendations.");
+                navigateTo("login");
+              }}
+              onGoDiscover={() => navigateTo("discover")}
+            />
+          </ProtectedRoute>
+        </main>
+      )}
+
       {activeView === "bookmarks" && (
         <main className="flex-1">
           <ProtectedRoute
@@ -836,6 +900,7 @@ export function App() {
         onClose={() => setSelectedArticle(null)}
         onToggleBookmark={handleToggleBookmark}
         onAddToHistory={(art) => void handleAddToHistory(art, false)}
+        onSelectArticle={(art) => void handleOpenArticle(art)}
         onRequireSignIn={() => {
           setSelectedArticle(null);
           setPostAuthView("discover");
