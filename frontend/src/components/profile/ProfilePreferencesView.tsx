@@ -36,7 +36,6 @@ export function ProfilePreferencesView({
 }: ProfilePreferencesViewProps) {
   const { user, updateProfile, updatePreferences, logout } = useAuth();
 
-  // Profile form state
   const [name, setName] = useState(user?.name ?? "");
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl ?? "");
   const [profileSaving, setProfileSaving] = useState(false);
@@ -44,7 +43,6 @@ export function ProfilePreferencesView({
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
   const [avatarBroken, setAvatarBroken] = useState(false);
 
-  // Preferences form state
   const [preferredCategories, setPreferredCategories] = useState<NewsCategory[]>(
     user?.preferences.preferredCategories ?? ["Tech", "Global"]
   );
@@ -72,6 +70,10 @@ export function ProfilePreferencesView({
     setAvatarBroken(false);
   }, [user?.id, user?.name, user?.avatarUrl]);
 
+  const preferencesSignature = user
+    ? JSON.stringify(user.preferences)
+    : "";
+
   useEffect(() => {
     if (!user) return;
     setPreferredCategories(user.preferences.preferredCategories);
@@ -79,7 +81,7 @@ export function ProfilePreferencesView({
     setPreferredTopics(user.preferences.preferredTopics);
     setTheme(user.preferences.theme);
     setSummaryLength(user.preferences.summaryLength);
-  }, [user?.id, user?.preferences]);
+  }, [user?.id, preferencesSignature]);
 
   if (!user) return null;
 
@@ -198,29 +200,30 @@ export function ProfilePreferencesView({
   };
 
   return (
-    <section className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-stone-200 pb-4 dark:border-slate-800">
-        <div className="flex items-center gap-3">
+    <section className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
+      {/* Editorial Profile Banner */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E5E7EB] bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
+        <div className="flex items-center gap-4">
           {user.avatarUrl && !avatarBroken ? (
             <img
               src={user.avatarUrl}
               alt={user.name}
               onError={() => setAvatarBroken(true)}
-              className="h-12 w-12 rounded-full border border-stone-200 object-cover dark:border-slate-700"
+              className="h-14 w-14 rounded-xl border border-[#E5E7EB] object-cover dark:border-slate-700"
             />
           ) : (
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-900 text-white dark:bg-indigo-600">
-              <UserIcon className="h-5 w-5" />
+            <span className="flex h-14 w-14 items-center justify-center rounded-xl bg-[#1E3A8A] text-white dark:bg-[#2563EB]">
+              <UserIcon className="h-6 w-6" />
             </span>
           )}
           <div>
-            <h1 className="font-editorial text-2xl font-bold text-slate-900 dark:text-slate-100">
+            <h1 className="font-editorial text-2xl font-bold text-[#111827] sm:text-3xl dark:text-white">
               {user.name}
             </h1>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#6B7280] dark:text-slate-300">
               <span>{user.email}</span>
-              <span>•</span>
-              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 rounded-md border border-[#059669]/25 bg-[#059669]/10 px-2 py-0.5 text-[11px] font-semibold text-[#059669] dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 Verified ({user.authProviders.join(", ")})
               </span>
@@ -228,18 +231,18 @@ export function ProfilePreferencesView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={onBackToDiscover}
-            className="rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-4 py-2 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#F3F4F6] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             Back to Discover
           </button>
           <button
             type="button"
             onClick={handleLogoutClick}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-950/70"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-[#DC2626] transition-colors hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70"
           >
             <LogOut className="h-3.5 w-3.5" />
             Sign out
@@ -251,12 +254,14 @@ export function ProfilePreferencesView({
         {/* Profile Settings */}
         <form
           onSubmit={handleSaveProfile}
-          className="rounded-2xl border border-stone-200 bg-white p-6 shadow-xs lg:col-span-5 dark:border-slate-800 dark:bg-slate-900"
+          className="rounded-xl border border-[#E5E7EB] bg-white p-6 lg:col-span-5 dark:border-slate-800 dark:bg-[#111827]"
           noValidate
         >
-          <div className="mb-4 flex items-center gap-2">
-            <UserIcon className="h-4 w-4 text-slate-700 dark:text-slate-300" />
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+          <div className="mb-5 flex items-center gap-2.5 border-b border-[#E5E7EB] pb-3.5 dark:border-slate-800">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1E3A8A]/10 text-[#1E3A8A] dark:bg-blue-500/20 dark:text-blue-300">
+              <UserIcon className="h-4 w-4" />
+            </span>
+            <h2 className="text-base font-semibold text-[#111827] dark:text-white">
               Profile Details
             </h2>
           </div>
@@ -264,7 +269,7 @@ export function ProfilePreferencesView({
           {profileError && (
             <div
               role="alert"
-              className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+              className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-[#DC2626] dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{profileError}</span>
@@ -274,7 +279,7 @@ export function ProfilePreferencesView({
           {profileSuccess && (
             <div
               role="status"
-              className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200"
+              className="mb-4 flex items-start gap-2 rounded-lg border border-[#059669]/30 bg-[#059669]/10 px-3.5 py-2.5 text-xs text-[#059669] dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
             >
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{profileSuccess}</span>
@@ -285,7 +290,7 @@ export function ProfilePreferencesView({
             <div>
               <label
                 htmlFor="profile-email-readonly"
-                className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-400"
+                className="mb-1.5 block text-xs font-semibold text-[#6B7280] dark:text-slate-400"
               >
                 Account Email (read-only)
               </label>
@@ -295,14 +300,14 @@ export function ProfilePreferencesView({
                 readOnly
                 disabled
                 value={user.email}
-                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400"
+                className="w-full rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 py-2.5 text-sm text-[#6B7280] dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400"
               />
             </div>
 
             <div>
               <label
                 htmlFor="profile-name"
-                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="mb-1.5 block text-xs font-semibold text-[#111827] dark:text-slate-300"
               >
                 Display Name
               </label>
@@ -312,14 +317,14 @@ export function ProfilePreferencesView({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="w-full rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 py-2.5 text-sm text-[#111827] focus:border-[#1E3A8A] focus:bg-white focus:ring-2 focus:ring-[#1E3A8A]/15 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
 
             <div>
               <label
                 htmlFor="profile-avatar"
-                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="mb-1.5 block text-xs font-semibold text-[#111827] dark:text-slate-300"
               >
                 Avatar URL
               </label>
@@ -329,14 +334,14 @@ export function ProfilePreferencesView({
                 value={avatarUrl}
                 onChange={(e) => setAvatarUrl(e.target.value)}
                 placeholder="https://example.com/avatar.png (leave blank to clear)"
-                className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="w-full rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 py-2.5 text-sm text-[#111827] placeholder:text-[#6B7280] focus:border-[#1E3A8A] focus:bg-white focus:ring-2 focus:ring-[#1E3A8A]/15 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
 
             <button
               type="submit"
               disabled={profileSaving}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#172554] disabled:opacity-60 dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8]"
             >
               {profileSaving && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>{profileSaving ? "Saving profile..." : "Save profile"}</span>
@@ -347,12 +352,14 @@ export function ProfilePreferencesView({
         {/* Preferences Settings */}
         <form
           onSubmit={handleSavePreferences}
-          className="rounded-2xl border border-stone-200 bg-white p-6 shadow-xs lg:col-span-7 dark:border-slate-800 dark:bg-slate-900"
+          className="rounded-xl border border-[#E5E7EB] bg-white p-6 lg:col-span-7 dark:border-slate-800 dark:bg-[#111827]"
           noValidate
         >
-          <div className="mb-4 flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-slate-700 dark:text-slate-300" />
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+          <div className="mb-5 flex items-center gap-2.5 border-b border-[#E5E7EB] pb-3.5 dark:border-slate-800">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#059669]/10 text-[#059669] dark:bg-emerald-500/20 dark:text-emerald-300">
+              <SlidersHorizontal className="h-4 w-4" />
+            </span>
+            <h2 className="text-base font-semibold text-[#111827] dark:text-white">
               Reading Preferences
             </h2>
           </div>
@@ -360,7 +367,7 @@ export function ProfilePreferencesView({
           {prefsError && (
             <div
               role="alert"
-              className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+              className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-[#DC2626] dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{prefsError}</span>
@@ -370,7 +377,7 @@ export function ProfilePreferencesView({
           {prefsSuccess && (
             <div
               role="status"
-              className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200"
+              className="mb-4 flex items-start gap-2 rounded-lg border border-[#059669]/30 bg-[#059669]/10 px-3.5 py-2.5 text-xs text-[#059669] dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
             >
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{prefsSuccess}</span>
@@ -379,7 +386,7 @@ export function ProfilePreferencesView({
 
           <div className="space-y-5">
             <div>
-              <span className="mb-2 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <span className="mb-2 block text-xs font-semibold text-[#111827] dark:text-slate-300">
                 Preferred Categories
               </span>
               <div className="flex flex-wrap gap-2">
@@ -391,10 +398,10 @@ export function ProfilePreferencesView({
                       type="button"
                       onClick={() => toggleCategory(category)}
                       aria-pressed={selected}
-                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                      className={`rounded-md px-4 py-1.5 text-xs font-semibold transition-colors ${
                         selected
-                          ? "bg-slate-900 text-white dark:bg-indigo-600"
-                          : "border border-stone-300 bg-stone-50 text-slate-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                          ? "bg-[#1E3A8A] text-white dark:bg-[#2563EB]"
+                          : "border border-[#E5E7EB] bg-[#F9FAFB] text-[#111827] hover:bg-[#F3F4F6] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                       }`}
                     >
                       {category}
@@ -408,7 +415,7 @@ export function ProfilePreferencesView({
               <div>
                 <label
                   htmlFor="prefs-default-category"
-                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  className="mb-1.5 block text-xs font-semibold text-[#111827] dark:text-slate-300"
                 >
                   Default Category
                 </label>
@@ -418,7 +425,7 @@ export function ProfilePreferencesView({
                   onChange={(e) =>
                     setDefaultCategory(e.target.value as NewsCategory)
                   }
-                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="w-full rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2.5 text-sm text-[#111827] focus:border-[#1E3A8A] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   {CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -431,7 +438,7 @@ export function ProfilePreferencesView({
               <div>
                 <label
                   htmlFor="prefs-theme"
-                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  className="mb-1.5 block text-xs font-semibold text-[#111827] dark:text-slate-300"
                 >
                   Theme
                 </label>
@@ -439,7 +446,7 @@ export function ProfilePreferencesView({
                   id="prefs-theme"
                   value={theme}
                   onChange={(e) => setTheme(e.target.value as ThemePreference)}
-                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="w-full rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2.5 text-sm text-[#111827] focus:border-[#1E3A8A] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="system">System</option>
                   <option value="light">Light</option>
@@ -450,7 +457,7 @@ export function ProfilePreferencesView({
               <div>
                 <label
                   htmlFor="prefs-summary-length"
-                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  className="mb-1.5 block text-xs font-semibold text-[#111827] dark:text-slate-300"
                 >
                   Summary Length
                 </label>
@@ -460,7 +467,7 @@ export function ProfilePreferencesView({
                   onChange={(e) =>
                     setSummaryLength(e.target.value as SummaryLengthPreference)
                   }
-                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="w-full rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2.5 text-sm text-[#111827] focus:border-[#1E3A8A] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="short">Short</option>
                   <option value="medium">Medium</option>
@@ -472,7 +479,7 @@ export function ProfilePreferencesView({
             <div>
               <label
                 htmlFor="prefs-topic-input"
-                className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="mb-1.5 block text-xs font-semibold text-[#111827] dark:text-slate-300"
               >
                 Preferred Topics ({preferredTopics.length}/15)
               </label>
@@ -489,12 +496,12 @@ export function ProfilePreferencesView({
                     }
                   }}
                   placeholder="e.g. artificial intelligence, semiconductors"
-                  className="flex-1 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="flex-1 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 py-2.5 text-sm text-[#111827] placeholder:text-[#6B7280] focus:border-[#1E3A8A] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
                 <button
                   type="button"
                   onClick={handleAddTopic}
-                  className="inline-flex items-center gap-1 rounded-xl border border-stone-300 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-4 py-2 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#F3F4F6] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Add
@@ -502,18 +509,18 @@ export function ProfilePreferencesView({
               </div>
 
               {preferredTopics.length > 0 && (
-                <div className="mt-2.5 flex flex-wrap gap-2">
+                <div className="mt-3 flex flex-wrap gap-2">
                   {preferredTopics.map((topic) => (
                     <span
                       key={topic}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-800 dark:border-indigo-900/60 dark:bg-indigo-950/50 dark:text-indigo-200"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#1E3A8A]/20 bg-[#1E3A8A]/5 px-2.5 py-1 text-xs font-semibold text-[#1E3A8A] dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300"
                     >
                       <span>{topic}</span>
                       <button
                         type="button"
                         aria-label={`Remove ${topic}`}
                         onClick={() => handleRemoveTopic(topic)}
-                        className="rounded-full p-0.5 hover:bg-indigo-200/70 dark:hover:bg-indigo-900"
+                        className="rounded p-0.5 hover:bg-[#1E3A8A]/15 dark:hover:bg-blue-900/40"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -526,7 +533,7 @@ export function ProfilePreferencesView({
             <button
               type="submit"
               disabled={prefsSaving}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#172554] disabled:opacity-60 dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8]"
             >
               {prefsSaving && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>

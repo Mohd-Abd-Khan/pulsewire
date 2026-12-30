@@ -15,7 +15,12 @@ export function useInfiniteScroll({
 
   useEffect(() => {
     const node = sentinelRef.current;
-    if (!node || !hasMore || isLoading) {
+    if (
+      typeof IntersectionObserver === "undefined" ||
+      !node ||
+      !hasMore ||
+      isLoading
+    ) {
       return;
     }
 

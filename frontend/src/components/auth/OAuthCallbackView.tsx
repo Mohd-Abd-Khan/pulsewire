@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { AuthShell } from "./AuthShell";
 
 interface OAuthCallbackViewProps {
   onSuccess: () => void;
@@ -56,39 +57,43 @@ export function OAuthCallbackView({
   }, [isAuthenticated, onSuccess, restoreSession, status]);
 
   return (
-    <section className="mx-auto w-full max-w-md px-4 py-14 sm:px-6">
-      <div className="rounded-2xl border border-stone-200 bg-white p-8 text-center shadow-xs dark:border-slate-800 dark:bg-slate-900">
+    <AuthShell>
+      <div className="py-10 text-center">
         {!error ? (
           <div className="flex flex-col items-center gap-3">
-            <Loader2 className="h-8 w-8 animate-spin text-slate-900 dark:text-indigo-400" />
-            <h1 className="font-editorial text-xl font-bold text-slate-900 dark:text-slate-100">
+            <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#1E3A8A]/10 text-[#1E3A8A] dark:bg-blue-500/20 dark:text-blue-300">
+              <Loader2 className="h-6 w-6 animate-spin" />
+            </span>
+            <h1 className="font-editorial text-2xl font-bold text-[#111827] dark:text-white">
               Completing Google sign-in
             </h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
+            <p className="text-sm text-[#6B7280] dark:text-slate-400">
               Establishing your secure session...
             </p>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 text-[#DC2626] dark:bg-red-950/50 dark:text-red-400">
               <AlertCircle className="h-6 w-6" />
             </div>
-            <h1 className="font-editorial text-xl font-bold text-slate-900 dark:text-slate-100">
+            <h1 className="font-editorial text-2xl font-bold text-[#111827] dark:text-white">
               Google Sign-In Failed
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-300">{error}</p>
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
+            <p className="max-w-sm text-sm text-[#6B7280] dark:text-slate-300">
+              {error}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={onNavigateLogin}
-                className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+                className="rounded-lg bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#172554] dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8]"
               >
                 Back to Sign In
               </button>
               <button
                 type="button"
                 onClick={onNavigateDiscover}
-                className="rounded-xl border border-stone-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-stone-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                className="rounded-lg border border-[#E5E7EB] px-5 py-2.5 text-sm font-medium text-[#111827] hover:bg-[#F3F4F6] dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 Browse Public Feed
               </button>
@@ -96,6 +101,6 @@ export function OAuthCallbackView({
           </div>
         )}
       </div>
-    </section>
+    </AuthShell>
   );
 }

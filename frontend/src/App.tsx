@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Loader2, RefreshCw } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  TrendingUp,
+} from "lucide-react";
 import { newsApi } from "./api/client";
+import { AppSidebar } from "./components/AppSidebar";
 import { ArticleCard } from "./components/ArticleCard";
 import { ArticleSkeleton } from "./components/ArticleSkeleton";
 import { LoginView } from "./components/auth/LoginView";
@@ -8,8 +18,8 @@ import { OAuthCallbackView } from "./components/auth/OAuthCallbackView";
 import { ProtectedRoute } from "./components/auth/ProtectedRoute";
 import { SignupView } from "./components/auth/SignupView";
 import { VerifyEmailView } from "./components/auth/VerifyEmailView";
-import { CategoryBar } from "./components/CategoryBar";
 import { DiscoveryChat } from "./components/DiscoveryChat";
+import { Footer } from "./components/Footer";
 import { Header } from "./components/Header";
 import { ProfilePreferencesView } from "./components/profile/ProfilePreferencesView";
 import { ReadingModal } from "./components/ReadingModal";
@@ -31,7 +41,12 @@ import type {
   SavedBookmark,
   SummarizeResponse,
 } from "./types/news";
-import { applyThemePreference } from "./utils/theme";
+import {
+  applyThemePreference,
+  readStoredThemeOverride,
+  resolveEffectiveTheme,
+  writeStoredThemeOverride,
+} from "./utils/theme";
 
 interface ToastState {
   type: "success" | "error";
@@ -111,6 +126,11 @@ export function App() {
 
   const [activeCategory, setActiveCategory] = useState<NewsCategory>("Tech");
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [themeOverride, setThemeOverride] = useState<"light" | "dark" | null>(
+    () => readStoredThemeOverride()
+  );
   const userSelectedCategoryRef = useRef(false);
   const previousUserIdRef = useRef<string | null>(null);
 
@@ -178,10 +198,62 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Apply backend theme preference cleanly
+  const effectiveTheme = useMemo(
+    () =>
+      resolveEffectiveTheme(
+        themeOverride ?? user?.preferences?.theme ?? "light"
+      ),
+    [themeOverride, user?.preferences?.theme]
+  );
+
+  // When user saves a preference change in ProfilePreferencesView, clear manual override
+  const previousUserThemeRef = useRef(user?.preferences?.theme);
   useEffect(() => {
-    applyThemePreference(user?.preferences?.theme ?? "system");
+    const nextPref = user?.preferences?.theme;
+    if (previousUserThemeRef.current !== nextPref) {
+      previousUserThemeRef.current = nextPref;
+      if (nextPref !== undefined) {
+        setThemeOverride(null);
+      }
+    }
   }, [user?.preferences?.theme]);
+
+  // Apply effective theme preference cleanly & listen to OS theme changes in system mode
+  useEffect(() => {
+    const pref = themeOverride ?? user?.preferences?.theme ?? "light";
+    applyThemePreference(pref);
+
+    if (
+      pref !== "system" ||
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const handleChange = () => applyThemePreference("system");
+    if (typeof mediaQuery.addEventListener === "function") {
+      mediaQuery.addEventListener("change", handleChange);
+      return () => mediaQuery.removeEventListener("change", handleChange);
+    }
+    return undefined;
+  }, [themeOverride, user?.preferences?.theme]);
+
+  const handleToggleTheme = useCallback(() => {
+    const nextMode: "light" | "dark" =
+      effectiveTheme === "dark" ? "light" : "dark";
+    setThemeOverride(nextMode);
+    writeStoredThemeOverride(nextMode);
+  }, [effectiveTheme]);
+
+  const handleToggleSidebar = useCallback(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setMobileSidebarOpen((prev) => !prev);
+    } else {
+      setDesktopSidebarCollapsed((prev) => !prev);
+    }
+  }, []);
 
   const bookmarkedIds = useMemo(
     () => new Set(bookmarks.map((b) => b.articleId)),
@@ -234,25 +306,32 @@ export function App() {
     }
   }, [isAuthenticated]);
 
-  const clearUserScopedCache = useCallback(() => {
-    setBookmarks([]);
-    setBookmarksError(null);
-    setBookmarksLoading(false);
-    setHistory([]);
-    setHistoryError(null);
-    setHistoryLoading(false);
-    setSummaries({});
-    setSelectedArticle(null);
-    clearRecommendationsCache();
-    userSelectedCategoryRef.current = false;
-  }, []);
+  const clearUserScopedCache = useCallback(
+    (options?: { preserveSelectedArticle?: boolean }) => {
+      setBookmarks([]);
+      setBookmarksError(null);
+      setBookmarksLoading(false);
+      setHistory([]);
+      setHistoryError(null);
+      setHistoryLoading(false);
+      setSummaries({});
+      if (!options?.preserveSelectedArticle) {
+        setSelectedArticle(null);
+      }
+      clearRecommendationsCache();
+      userSelectedCategoryRef.current = false;
+    },
+    []
+  );
 
-  // Synchronize user-scoped caches & preferences when account changes or logs out
   useEffect(() => {
     const currentUserId = user?.id ?? null;
-    const userChanged = previousUserIdRef.current !== currentUserId;
+    const previousUserId = previousUserIdRef.current;
+    const userChanged = previousUserId !== currentUserId;
     if (userChanged) {
-      clearUserScopedCache();
+      clearUserScopedCache({
+        preserveSelectedArticle: previousUserId === null && currentUserId !== null,
+      });
       previousUserIdRef.current = currentUserId;
     }
 
@@ -357,19 +436,22 @@ export function App() {
     [authStatus, isAuthenticated, navigateTo]
   );
 
-  const handleSelectCategory = (category: NewsCategory) => {
-    userSelectedCategoryRef.current = true;
-    setDiscoveryResult(null);
-    setDiscoveryError(null);
-    navigateTo("discover");
-    if (category === activeCategory) {
-      void loadNewsPage(category, 1, false);
-    } else {
-      setActiveCategory(category);
-      setPage(1);
-      setHasMore(true);
-    }
-  };
+  const handleSelectCategory = useCallback(
+    (category: NewsCategory) => {
+      userSelectedCategoryRef.current = true;
+      setDiscoveryResult(null);
+      setDiscoveryError(null);
+      navigateTo("discover");
+      if (category === activeCategory) {
+        void loadNewsPage(category, 1, false);
+      } else {
+        setActiveCategory(category);
+        setPage(1);
+        setHasMore(true);
+      }
+    },
+    [activeCategory, loadNewsPage, navigateTo]
+  );
 
   const handleLoadMore = useCallback(() => {
     if (discoveryResult || feedLoading || loadingMore || !hasMore) return;
@@ -393,7 +475,11 @@ export function App() {
   const handleSummarize = useCallback(
     async (article: Article) => {
       if (!isAuthenticated) {
-        setPostAuthView(activeView === "bookmarks" || activeView === "history" ? activeView : "discover");
+        setPostAuthView(
+          activeView === "bookmarks" || activeView === "history"
+            ? activeView
+            : "discover"
+        );
         setLoginReason("Sign in to generate Gemini AI article summaries.");
         showToast("error", "Sign in to use Gemini AI summaries.");
         navigateTo("login");
@@ -524,6 +610,8 @@ export function App() {
   const handleLogout = useCallback(async () => {
     await logout();
     clearUserScopedCache();
+    setThemeOverride(null);
+    writeStoredThemeOverride(null);
     setPostAuthView("discover");
     setLoginReason(null);
     navigateTo("discover", { replace: true });
@@ -550,341 +638,516 @@ export function App() {
   const displayedFeedArticles = discoveryResult
     ? discoveryResult.articles
     : articles;
+  const showLeadHero =
+    !discoveryResult &&
+    !feedLoading &&
+    !discoveryLoading &&
+    displayedFeedArticles.length > 0;
+  const leadArticle = showLeadHero ? displayedFeedArticles[0] : null;
+  const remainingArticles = showLeadHero
+    ? displayedFeedArticles.slice(1)
+    : displayedFeedArticles;
+  const secondaryArticles =
+    showLeadHero && remainingArticles.length >= 3
+      ? remainingArticles.slice(0, 2)
+      : [];
+  const latestArticles =
+    secondaryArticles.length > 0
+      ? remainingArticles.slice(2)
+      : remainingArticles;
 
   return (
-    <div className="flex min-h-screen flex-col bg-stone-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex min-h-screen flex-col bg-[#F9FAFB] text-[#111827] transition-colors dark:bg-[#0B1120] dark:text-slate-100">
       <Header
         activeView={activeView}
         onSelectView={handleSelectView}
-        bookmarkCount={bookmarks.length}
-        historyCount={history.length}
-        health={health}
+        onToggleSidebar={handleToggleSidebar}
+        sidebarOpen={!desktopSidebarCollapsed || mobileSidebarOpen}
+        effectiveTheme={effectiveTheme}
+        onToggleTheme={handleToggleTheme}
         user={user}
         isAuthenticated={isAuthenticated}
         authStatus={authStatus}
         onLogout={handleLogout}
       />
 
-      {activeView === "login" && (
-        <main className="flex-1">
-          <LoginView
-            redirectReason={loginReason}
-            onSuccess={() => handleAuthSuccess("Welcome back to PulseWire.")}
-            onNavigateSignup={() => {
-              setLoginReason(null);
-              navigateTo("signup");
-            }}
-            onNavigateVerifyEmail={(email) => {
-              setPendingVerificationEmail(email);
-              setVerifyCooldownSeconds(0);
-              navigateTo("verify-email");
-            }}
-          />
-        </main>
-      )}
+      <div className="flex min-w-0 flex-1">
+        <AppSidebar
+          activeView={activeView}
+          activeCategory={activeCategory}
+          isDiscoveryActive={Boolean(discoveryResult)}
+          preferredCategories={user?.preferences.preferredCategories}
+          bookmarkCount={bookmarks.length}
+          historyCount={history.length}
+          isAuthenticated={isAuthenticated}
+          health={health}
+          desktopCollapsed={desktopSidebarCollapsed}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+          onSelectView={handleSelectView}
+          onSelectCategory={handleSelectCategory}
+        />
 
-      {activeView === "signup" && (
-        <main className="flex-1">
-          <SignupView
-            onVerificationRequired={(email, cooldownSeconds) => {
-              setPendingVerificationEmail(email);
-              setVerifyCooldownSeconds(cooldownSeconds);
-              navigateTo("verify-email");
-            }}
-            onNavigateLogin={() => navigateTo("login")}
-          />
-        </main>
-      )}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {activeView === "login" && (
+            <main className="flex-1">
+              <LoginView
+                redirectReason={loginReason}
+                onSuccess={() => handleAuthSuccess("Welcome back to PulseWire.")}
+                onNavigateSignup={() => {
+                  setLoginReason(null);
+                  navigateTo("signup");
+                }}
+                onNavigateVerifyEmail={(email) => {
+                  setPendingVerificationEmail(email);
+                  setVerifyCooldownSeconds(0);
+                  navigateTo("verify-email");
+                }}
+              />
+            </main>
+          )}
 
-      {activeView === "verify-email" && (
-        <main className="flex-1">
-          <VerifyEmailView
-            initialCooldownSeconds={verifyCooldownSeconds}
-            onSuccess={() =>
-              handleAuthSuccess("Email verified. Welcome to PulseWire!")
-            }
-            onNavigateSignup={() => navigateTo("signup")}
-            onNavigateLogin={() => navigateTo("login")}
-          />
-        </main>
-      )}
+          {activeView === "signup" && (
+            <main className="flex-1">
+              <SignupView
+                onVerificationRequired={(email, cooldownSeconds) => {
+                  setPendingVerificationEmail(email);
+                  setVerifyCooldownSeconds(cooldownSeconds);
+                  navigateTo("verify-email");
+                }}
+                onNavigateLogin={() => navigateTo("login")}
+              />
+            </main>
+          )}
 
-      {activeView === "auth-callback" && (
-        <main className="flex-1">
-          <OAuthCallbackView
-            onSuccess={() =>
-              handleAuthSuccess("Signed in with Google successfully.")
-            }
-            onNavigateLogin={() => navigateTo("login", { replace: true })}
-            onNavigateDiscover={() => navigateTo("discover", { replace: true })}
-          />
-        </main>
-      )}
+          {activeView === "verify-email" && (
+            <main className="flex-1">
+              <VerifyEmailView
+                initialCooldownSeconds={verifyCooldownSeconds}
+                onSuccess={() =>
+                  handleAuthSuccess("Email verified. Welcome to PulseWire!")
+                }
+                onNavigateSignup={() => navigateTo("signup")}
+                onNavigateLogin={() => navigateTo("login")}
+              />
+            </main>
+          )}
 
-      {activeView === "profile" && (
-        <main className="flex-1">
-          <ProtectedRoute
-            onRequireAuth={() => {
-              setPostAuthView("profile");
-              setLoginReason("Sign in to manage your profile and preferences.");
-              navigateTo("login", { replace: true });
-            }}
-          >
-            <ProfilePreferencesView
-              onLoggedOut={() => {
-                clearUserScopedCache();
-                navigateTo("discover", { replace: true });
-                showToast("success", "Signed out successfully.");
-              }}
-              onBackToDiscover={() => navigateTo("discover")}
-            />
-          </ProtectedRoute>
-        </main>
-      )}
+          {activeView === "auth-callback" && (
+            <main className="flex-1">
+              <OAuthCallbackView
+                onSuccess={() =>
+                  handleAuthSuccess("Signed in with Google successfully.")
+                }
+                onNavigateLogin={() => navigateTo("login", { replace: true })}
+                onNavigateDiscover={() => navigateTo("discover", { replace: true })}
+              />
+            </main>
+          )}
 
-      {activeView === "discover" && (
-        <>
-          <CategoryBar
-            activeCategory={activeCategory}
-            onSelectCategory={handleSelectCategory}
-            isDiscoveryActive={Boolean(discoveryResult)}
-            preferredCategories={user?.preferences.preferredCategories}
-            onResetDiscovery={() => {
-              setDiscoveryResult(null);
-              setDiscoveryError(null);
-            }}
-          />
+          {activeView === "profile" && (
+            <main className="flex-1">
+              <ProtectedRoute
+                onRequireAuth={() => {
+                  setPostAuthView("profile");
+                  setLoginReason("Sign in to manage your profile and preferences.");
+                  navigateTo("login", { replace: true });
+                }}
+              >
+                <ProfilePreferencesView
+                  onLoggedOut={() => {
+                    clearUserScopedCache();
+                    setThemeOverride(null);
+                    writeStoredThemeOverride(null);
+                    navigateTo("discover", { replace: true });
+                    showToast("success", "Signed out successfully.");
+                  }}
+                  onBackToDiscover={() => navigateTo("discover")}
+                />
+              </ProtectedRoute>
+            </main>
+          )}
 
-          <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-            <DiscoveryChat
-              onDiscover={handleDiscover}
-              onClear={() => {
-                setDiscoveryResult(null);
-                setDiscoveryError(null);
-              }}
-              isSearching={discoveryLoading}
-              activeResult={discoveryResult}
-              error={discoveryError}
-            />
+          {activeView === "discover" && (
+            <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+              {/* Compact Ask PulseWire Discovery */}
+              <DiscoveryChat
+                onDiscover={handleDiscover}
+                onClear={() => {
+                  setDiscoveryResult(null);
+                  setDiscoveryError(null);
+                }}
+                isSearching={discoveryLoading}
+                activeResult={discoveryResult}
+                error={discoveryError}
+              />
 
-            <div className="mt-7 mb-5 flex items-baseline justify-between gap-4">
-              <div>
-                <h1 className="font-editorial text-2xl font-bold text-slate-900 sm:text-3xl dark:text-slate-100">
-                  {discoveryResult
-                    ? `Discovery: "${discoveryResult.query}"`
-                    : `${activeCategory} Headlines`}
-                </h1>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                  {discoveryResult
-                    ? "Results retrieved via natural-language query interpretation."
-                    : "Curated live reporting with instant 3-point summaries and AI-assisted reading."}
-                </p>
-              </div>
-              {!discoveryResult && !feedLoading && (
-                <button
-                  type="button"
-                  onClick={() => void loadNewsPage(activeCategory, 1, false)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Refresh
-                </button>
-              )}
-            </div>
+              {/* Section Masthead */}
+              <div className="mt-6 mb-5 flex flex-wrap items-end justify-between gap-4 border-b border-[#E5E7EB] pb-4 dark:border-slate-800">
+                <div>
+                  <span className="text-[11px] font-semibold uppercase tracking-widest text-[#1E3A8A] dark:text-blue-400">
+                    {discoveryResult
+                      ? "Search Briefing"
+                      : `${activeCategory} Desk`}
+                  </span>
+                  <h1 className="font-editorial mt-1 text-2xl font-bold text-[#111827] sm:text-3xl dark:text-white">
+                    {discoveryResult
+                      ? `Discovery: "${discoveryResult.query}"`
+                      : `${activeCategory} Headlines`}
+                  </h1>
+                  <p className="mt-1 text-sm text-[#6B7280] dark:text-slate-400">
+                    {discoveryResult
+                      ? "Stories retrieved for your natural-language query."
+                      : "Live multi-publisher reporting with instant summaries and cited Q&A."}
+                  </p>
+                </div>
 
-            {feedError && !discoveryResult && (
-              <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
-                <div className="flex items-start gap-3">
-                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
-                  <div>
-                    <h3 className="text-sm font-semibold">
-                      Unable to load {activeCategory} news
-                    </h3>
-                    <p className="mt-1 text-xs leading-relaxed text-rose-700 dark:text-rose-300">
-                      {feedError}
-                    </p>
+                <div className="flex items-center gap-2">
+                  {discoveryResult && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDiscoveryResult(null);
+                        setDiscoveryError(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E3A8A]/25 bg-[#1E3A8A]/5 px-3 py-2 text-xs font-semibold text-[#1E3A8A] transition-colors hover:bg-[#1E3A8A]/10 dark:border-blue-500/40 dark:bg-blue-500/10 dark:text-blue-300"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Back to {activeCategory} feed
+                    </button>
+                  )}
+
+                  {!discoveryResult && !feedLoading && (
                     <button
                       type="button"
                       onClick={() => void loadNewsPage(activeCategory, 1, false)}
-                      className="mt-3 rounded-lg bg-rose-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-rose-800"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#F3F4F6] dark:border-slate-700 dark:bg-[#111827] dark:text-slate-200 dark:hover:bg-slate-800"
                     >
-                      Retry Feed
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Refresh
                     </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {(feedLoading || discoveryLoading) && (
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {Array.from({ length: 6 }).map((_, idx) => (
-                  <ArticleSkeleton key={idx} />
-                ))}
-              </div>
-            )}
-
-            {!feedLoading &&
-              !discoveryLoading &&
-              !feedError &&
-              displayedFeedArticles.length === 0 && (
-                <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-12 text-center dark:border-slate-700 dark:bg-slate-900">
-                  <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                    No matching articles found
-                  </p>
-                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                    Try another topic or return to the main category headlines.
-                  </p>
-                </div>
-              )}
-
-            {!feedLoading &&
-              !discoveryLoading &&
-              displayedFeedArticles.length > 0 && (
-                <>
-                  <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                    {displayedFeedArticles.map((article) => (
-                      <ArticleCard
-                        key={article.id}
-                        article={article}
-                        isBookmarked={
-                          isAuthenticated && bookmarkedIds.has(article.id)
-                        }
-                        summary={summaries[article.id]}
-                        onOpenArticle={handleOpenArticle}
-                        onToggleBookmark={handleToggleBookmark}
-                        onSummarize={handleSummarize}
-                      />
-                    ))}
-                  </div>
-
-                  {!discoveryResult && (
-                    <div
-                      ref={sentinelRef}
-                      className="mt-8 flex flex-col items-center justify-center py-6"
-                    >
-                      {loadingMore ? (
-                        <div className="inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white px-4 py-2 text-xs font-medium text-slate-600 shadow-2xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                          <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-                          Loading more stories...
-                        </div>
-                      ) : hasMore ? (
-                        <button
-                          type="button"
-                          onClick={handleLoadMore}
-                          className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                        >
-                          Load more stories
-                        </button>
-                      ) : (
-                        <p className="text-xs text-slate-400">
-                          You&apos;ve reached the end of {activeCategory}{" "}
-                          headlines.
-                        </p>
-                      )}
-                    </div>
                   )}
-                </>
+                </div>
+              </div>
+
+              {feedError && !discoveryResult && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 p-5 text-[#111827] dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+                >
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#DC2626] dark:text-red-400" />
+                    <div>
+                      <h3 className="text-sm font-semibold">
+                        Unable to load {activeCategory} news
+                      </h3>
+                      <p className="mt-1 text-xs leading-relaxed text-[#6B7280] dark:text-red-300">
+                        {feedError}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void loadNewsPage(activeCategory, 1, false)}
+                        className="mt-3 rounded-lg bg-[#DC2626] px-4 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
+                      >
+                        Retry Feed
+                      </button>
+                    </div>
+                  </div>
+                </div>
               )}
-          </main>
-        </>
-      )}
 
-      {activeView === "trending" && (
-        <TrendingView
-          isAuthenticated={isAuthenticated}
-          bookmarkedIds={bookmarkedIds}
-          summaries={summaries}
-          onOpenArticle={handleOpenArticle}
-          onToggleBookmark={handleToggleBookmark}
-          onSummarize={handleSummarize}
-        />
-      )}
+              {(feedLoading || discoveryLoading) && (
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+                  {Array.from({ length: 6 }).map((_, idx) => (
+                    <ArticleSkeleton key={idx} />
+                  ))}
+                </div>
+              )}
 
-      {activeView === "for-you" && (
-        <main className="flex-1">
-          <ProtectedRoute
-            onRequireAuth={() => {
-              setPostAuthView("for-you");
-              setLoginReason("Sign in to view personalized recommendations.");
-              navigateTo("login", { replace: true });
-            }}
-          >
-            <RecommendationsView
-              userId={user?.id ?? ""}
+              {!feedLoading &&
+                !discoveryLoading &&
+                !feedError &&
+                displayedFeedArticles.length === 0 && (
+                  <div className="rounded-xl border border-dashed border-[#E5E7EB] bg-white p-12 text-center dark:border-slate-800 dark:bg-[#111827]">
+                    <p className="font-editorial text-lg font-bold text-[#111827] dark:text-white">
+                      No matching articles found
+                    </p>
+                    <p className="mt-1 text-sm text-[#6B7280] dark:text-slate-400">
+                      Try another topic or return to the main category headlines.
+                    </p>
+                  </div>
+                )}
+
+              {!feedLoading &&
+                !discoveryLoading &&
+                displayedFeedArticles.length > 0 && (
+                  <>
+                    {/* Lead Story */}
+                    {leadArticle && (
+                      <div className="mb-7">
+                        <ArticleCard
+                          key={leadArticle.id}
+                          variant="featured"
+                          article={leadArticle}
+                          isBookmarked={
+                            isAuthenticated && bookmarkedIds.has(leadArticle.id)
+                          }
+                          summary={summaries[leadArticle.id]}
+                          onOpenArticle={handleOpenArticle}
+                          onToggleBookmark={handleToggleBookmark}
+                          onSummarize={handleSummarize}
+                        />
+                      </div>
+                    )}
+
+                    {/* Secondary Featured Stories */}
+                    {secondaryArticles.length > 0 && (
+                      <section aria-label="Featured coverage" className="mb-8">
+                        <h2 className="mb-3.5 text-xs font-semibold uppercase tracking-wider text-[#6B7280] dark:text-slate-400">
+                          Top Stories
+                        </h2>
+                        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                          {secondaryArticles.map((article) => (
+                            <ArticleCard
+                              key={article.id}
+                              variant="secondary"
+                              article={article}
+                              isBookmarked={
+                                isAuthenticated && bookmarkedIds.has(article.id)
+                              }
+                              summary={summaries[article.id]}
+                              onOpenArticle={handleOpenArticle}
+                              onToggleBookmark={handleToggleBookmark}
+                              onSummarize={handleSummarize}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Latest News Grid */}
+                    {latestArticles.length > 0 && (
+                      <section aria-label="Latest reporting" className="space-y-3.5">
+                        {leadArticle && (
+                          <div className="flex items-center justify-between">
+                            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#6B7280] dark:text-slate-400">
+                              Latest {activeCategory} Reporting
+                            </h2>
+                            <span className="tabular-nums text-xs text-[#6B7280] dark:text-slate-400">
+                              {latestArticles.length}{" "}
+                              {latestArticles.length === 1 ? "story" : "stories"}
+                            </span>
+                          </div>
+                        )}
+                        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+                          {latestArticles.map((article) => (
+                            <ArticleCard
+                              key={article.id}
+                              article={article}
+                              isBookmarked={
+                                isAuthenticated && bookmarkedIds.has(article.id)
+                              }
+                              summary={summaries[article.id]}
+                              onOpenArticle={handleOpenArticle}
+                              onToggleBookmark={handleToggleBookmark}
+                              onSummarize={handleSummarize}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Editorial Intelligence Spotlights */}
+                    {!discoveryResult && (
+                      <section
+                        aria-label="Intelligence workspaces"
+                        className="mt-10 grid grid-cols-1 gap-5 rounded-xl border border-[#E5E7EB] bg-white p-5 md:grid-cols-2 sm:p-6 dark:border-slate-800 dark:bg-[#111827]"
+                      >
+                        <div className="flex flex-col justify-between rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-5 dark:border-slate-800 dark:bg-slate-900">
+                          <div>
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#059669] dark:text-emerald-400">
+                              <TrendingUp className="h-4 w-4" aria-hidden="true" />
+                              Multi-Source Momentum
+                            </span>
+                            <h2 className="font-editorial mt-2 text-xl font-bold text-[#111827] dark:text-white">
+                              Track Emerging Stories Across Publishers
+                            </h2>
+                            <p className="mt-1.5 text-xs leading-relaxed text-[#6B7280] dark:text-slate-300">
+                              Inspect ranked story clusters across 24-hour and 7-day
+                              windows with publisher diversity metrics.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSelectView("trending")}
+                            className="mt-4 inline-flex w-fit items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#172554] dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8]"
+                          >
+                            Explore Trending Radar
+                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+
+                        <div className="flex flex-col justify-between rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-5 dark:border-slate-800 dark:bg-slate-900">
+                          <div>
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E3A8A] dark:text-blue-400">
+                              <Sparkles className="h-4 w-4" aria-hidden="true" />
+                              Tailored Reading Desk
+                            </span>
+                            <h2 className="font-editorial mt-2 text-xl font-bold text-[#111827] dark:text-white">
+                              Personalized Briefing Ranked For You
+                            </h2>
+                            <p className="mt-1.5 text-xs leading-relaxed text-[#6B7280] dark:text-slate-300">
+                              Blends your followed categories, topic preferences,
+                              saved bookmarks, and reading history with transparent
+                              reasons.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSelectView("for-you")}
+                            className="mt-4 inline-flex w-fit items-center gap-1.5 rounded-lg border border-[#1E3A8A]/25 bg-white px-4 py-2 text-xs font-semibold text-[#1E3A8A] transition-colors hover:bg-[#1E3A8A]/5 dark:border-blue-500/40 dark:bg-slate-800 dark:text-blue-300 dark:hover:bg-slate-700"
+                          >
+                            Open Personalized Feed
+                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </section>
+                    )}
+
+                    {!discoveryResult && (
+                      <div
+                        ref={sentinelRef}
+                        className="mt-8 flex flex-col items-center justify-center py-4"
+                      >
+                        {loadingMore ? (
+                          <div className="inline-flex items-center gap-2 rounded-lg border border-[#E5E7EB] bg-white px-4 py-2 text-xs font-semibold text-[#6B7280] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            <Loader2 className="h-4 w-4 animate-spin text-[#1E3A8A] dark:text-blue-400" />
+                            Loading more stories...
+                          </div>
+                        ) : hasMore ? (
+                          <button
+                            type="button"
+                            onClick={handleLoadMore}
+                            className="rounded-lg border border-[#E5E7EB] bg-white px-5 py-2.5 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#F3F4F6] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                          >
+                            Load more stories
+                          </button>
+                        ) : (
+                          <p className="text-xs font-medium text-[#6B7280] dark:text-slate-400">
+                            You&apos;ve reached the end of {activeCategory}{" "}
+                            headlines.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+            </main>
+          )}
+
+          {activeView === "trending" && (
+            <TrendingView
               isAuthenticated={isAuthenticated}
               bookmarkedIds={bookmarkedIds}
               summaries={summaries}
               onOpenArticle={handleOpenArticle}
               onToggleBookmark={handleToggleBookmark}
               onSummarize={handleSummarize}
-              onRequireSignIn={() => {
-                setPostAuthView("for-you");
-                setLoginReason("Sign in to view personalized recommendations.");
-                navigateTo("login");
-              }}
-              onGoDiscover={() => navigateTo("discover")}
             />
-          </ProtectedRoute>
-        </main>
-      )}
+          )}
 
-      {activeView === "bookmarks" && (
-        <main className="flex-1">
-          <ProtectedRoute
-            onRequireAuth={() => {
-              setPostAuthView("bookmarks");
-              setLoginReason("Sign in to view your saved bookmarks.");
-              navigateTo("login", { replace: true });
-            }}
-          >
-            <SavedView
-              mode="bookmarks"
-              items={bookmarks.map((b) => ({
-                article: b.article,
-                timestamp: b.savedAt,
-              }))}
-              isLoading={bookmarksLoading}
-              error={bookmarksError}
-              bookmarkedIds={bookmarkedIds}
-              summaries={summaries}
-              onRetry={() => void loadBookmarks()}
-              onOpenArticle={handleOpenArticle}
-              onToggleBookmark={handleToggleBookmark}
-              onSummarize={handleSummarize}
-              onGoDiscover={() => navigateTo("discover")}
-            />
-          </ProtectedRoute>
-        </main>
-      )}
+          {activeView === "for-you" && (
+            <main className="flex-1">
+              <ProtectedRoute
+                onRequireAuth={() => {
+                  setPostAuthView("for-you");
+                  setLoginReason("Sign in to view personalized recommendations.");
+                  navigateTo("login", { replace: true });
+                }}
+              >
+                <RecommendationsView
+                  userId={user?.id ?? ""}
+                  isAuthenticated={isAuthenticated}
+                  bookmarkedIds={bookmarkedIds}
+                  summaries={summaries}
+                  onOpenArticle={handleOpenArticle}
+                  onToggleBookmark={handleToggleBookmark}
+                  onSummarize={handleSummarize}
+                  onRequireSignIn={() => {
+                    setPostAuthView("for-you");
+                    setLoginReason("Sign in to view personalized recommendations.");
+                    navigateTo("login");
+                  }}
+                  onGoDiscover={() => navigateTo("discover")}
+                />
+              </ProtectedRoute>
+            </main>
+          )}
 
-      {activeView === "history" && (
-        <main className="flex-1">
-          <ProtectedRoute
-            onRequireAuth={() => {
-              setPostAuthView("history");
-              setLoginReason("Sign in to view your reading history.");
-              navigateTo("login", { replace: true });
-            }}
-          >
-            <SavedView
-              mode="history"
-              items={history.map((h) => ({
-                article: h.article,
-                timestamp: h.viewedAt,
-              }))}
-              isLoading={historyLoading}
-              error={historyError}
-              bookmarkedIds={bookmarkedIds}
-              summaries={summaries}
-              onRetry={() => void loadHistory()}
-              onOpenArticle={handleOpenArticle}
-              onToggleBookmark={handleToggleBookmark}
-              onSummarize={handleSummarize}
-              onGoDiscover={() => navigateTo("discover")}
-            />
-          </ProtectedRoute>
-        </main>
-      )}
+          {activeView === "bookmarks" && (
+            <main className="flex-1">
+              <ProtectedRoute
+                onRequireAuth={() => {
+                  setPostAuthView("bookmarks");
+                  setLoginReason("Sign in to view your saved bookmarks.");
+                  navigateTo("login", { replace: true });
+                }}
+              >
+                <SavedView
+                  mode="bookmarks"
+                  items={bookmarks.map((b) => ({
+                    article: b.article,
+                    timestamp: b.savedAt,
+                  }))}
+                  isLoading={bookmarksLoading}
+                  error={bookmarksError}
+                  bookmarkedIds={bookmarkedIds}
+                  summaries={summaries}
+                  onRetry={() => void loadBookmarks()}
+                  onOpenArticle={handleOpenArticle}
+                  onToggleBookmark={handleToggleBookmark}
+                  onSummarize={handleSummarize}
+                  onGoDiscover={() => navigateTo("discover")}
+                />
+              </ProtectedRoute>
+            </main>
+          )}
+
+          {activeView === "history" && (
+            <main className="flex-1">
+              <ProtectedRoute
+                onRequireAuth={() => {
+                  setPostAuthView("history");
+                  setLoginReason("Sign in to view your reading history.");
+                  navigateTo("login", { replace: true });
+                }}
+              >
+                <SavedView
+                  mode="history"
+                  items={history.map((h) => ({
+                    article: h.article,
+                    timestamp: h.viewedAt,
+                  }))}
+                  isLoading={historyLoading}
+                  error={historyError}
+                  bookmarkedIds={bookmarkedIds}
+                  summaries={summaries}
+                  onRetry={() => void loadHistory()}
+                  onOpenArticle={handleOpenArticle}
+                  onToggleBookmark={handleToggleBookmark}
+                  onSummarize={handleSummarize}
+                  onGoDiscover={() => navigateTo("discover")}
+                />
+              </ProtectedRoute>
+            </main>
+          )}
+
+          <Footer
+            onSelectView={handleSelectView}
+            onSelectCategory={handleSelectCategory}
+          />
+        </div>
+      </div>
 
       <ReadingModal
         article={selectedArticle}
@@ -910,11 +1173,11 @@ export function App() {
       />
 
       {toast && (
-        <div className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-xl border border-stone-200 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg dark:border-slate-700">
+        <div className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-lg border border-white/10 bg-[#111827] px-4 py-2.5 text-xs font-medium text-white shadow-lg">
           {toast.type === "success" ? (
-            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            <CheckCircle2 className="h-4 w-4 text-[#059669]" />
           ) : (
-            <AlertCircle className="h-4 w-4 text-rose-400" />
+            <AlertCircle className="h-4 w-4 text-[#DC2626]" />
           )}
           <span>{toast.message}</span>
         </div>

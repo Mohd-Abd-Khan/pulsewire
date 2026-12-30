@@ -289,52 +289,54 @@ export function TrendingView({
       Boolean(response?.windowCoverage?.notice));
 
   return (
-    <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-7 sm:px-6 lg:px-8">
-      {/* Page header & summary explanation */}
-      <div className="flex flex-col justify-between gap-4 border-b border-stone-200 pb-6 sm:flex-row sm:items-end dark:border-slate-800">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800 dark:border-indigo-900/60 dark:bg-indigo-950/50 dark:text-indigo-300">
-            <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
-            Live Topic Intelligence
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+      {/* Editorial Trending Header */}
+      <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#1E3A8A] dark:text-blue-400">
+              <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+              Topic Intelligence
+            </span>
+            <h1 className="font-editorial mt-1.5 text-2xl font-bold text-[#111827] sm:text-3xl dark:text-white">
+              Trending Topics
+            </h1>
+            <p className="mt-1 text-sm text-[#6B7280] dark:text-slate-300">
+              Stories gaining multi-publisher momentum across recent headlines.
+            </p>
+            <p className="mt-1 text-xs text-[#6B7280] dark:text-slate-400">
+              Momentum index (0–100 scale) weighs article volume, publisher diversity, recency, and time spread—not a percentage or probability.
+            </p>
           </div>
-          <h1 className="font-editorial mt-2 text-2xl font-bold text-slate-900 sm:text-3xl dark:text-slate-100">
-            Trending Topics
-          </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Stories gaining multi-publisher momentum across recent headlines.
-          </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Momentum index (0–100 scale) weighs article volume, publisher diversity, recency, and time spread—not a percentage or probability.
-          </p>
-        </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-end">
-          <label htmlFor="trending-limit-select" className="text-xs font-medium text-slate-600 dark:text-slate-300">
-            Show
-          </label>
-          <select
-            id="trending-limit-select"
-            aria-label="Maximum trending topics to display"
-            value={limit}
-            onChange={(e) => handleLimitChange(Number(e.target.value))}
-            className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus-visible:outline-2 focus-visible:outline-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-          >
-            {LIMIT_OPTIONS.map((opt) => (
-              <option key={opt} value={opt}>
-                Top {opt}
-              </option>
-            ))}
-          </select>
+          <div className="flex items-center gap-2 self-start sm:self-end">
+            <label htmlFor="trending-limit-select" className="text-xs font-medium text-[#6B7280] dark:text-slate-300">
+              Show
+            </label>
+            <select
+              id="trending-limit-select"
+              aria-label="Maximum trending topics to display"
+              value={limit}
+              onChange={(e) => handleLimitChange(Number(e.target.value))}
+              className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-1.5 text-xs font-semibold text-[#111827] focus-visible:outline-2 focus-visible:outline-[#1E3A8A] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            >
+              {LIMIT_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  Top {opt}
+                </option>
+              ))}
+            </select>
 
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-stone-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
-            Refresh
-          </button>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#F3F4F6] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+              Refresh
+            </button>
+          </div>
         </div>
       </div>
 
@@ -346,7 +348,7 @@ export function TrendingView({
         <div
           role="group"
           aria-label="Time window"
-          className="inline-flex w-fit items-center gap-1 rounded-xl border border-stone-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900"
+          className="inline-flex w-fit items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white p-1 dark:border-slate-800 dark:bg-[#111827]"
         >
           {(
             [
@@ -361,10 +363,10 @@ export function TrendingView({
                 type="button"
                 aria-pressed={active}
                 onClick={() => handleWindowChange(item.value)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
+                className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A8A] ${
                   active
-                    ? "bg-slate-900 text-white dark:bg-indigo-600"
-                    : "text-slate-600 hover:bg-stone-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                    ? "bg-[#1E3A8A] text-white dark:bg-[#2563EB]"
+                    : "text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-slate-300 dark:hover:bg-slate-800"
                 }`}
               >
                 {item.label}
@@ -386,10 +388,10 @@ export function TrendingView({
                 type="button"
                 aria-pressed={active}
                 onClick={() => handleCategoryChange(cat)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
+                className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A8A] ${
                   active
-                    ? "bg-slate-900 text-white dark:bg-indigo-600"
-                    : "border border-stone-200 bg-white text-slate-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    ? "bg-[#1E3A8A] text-white dark:bg-[#2563EB]"
+                    : "border border-[#E5E7EB] bg-white text-[#111827] hover:bg-[#F3F4F6] dark:border-slate-800 dark:bg-[#111827] dark:text-slate-200 dark:hover:bg-slate-800"
                 }`}
               >
                 {cat === "all" ? "All Categories" : cat}
@@ -403,7 +405,7 @@ export function TrendingView({
       {showSevenDayDisclosure && (
         <div
           role="status"
-          className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+          className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
         >
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
           <p className="leading-relaxed">
@@ -429,15 +431,15 @@ export function TrendingView({
           {Array.from({ length: 4 }).map((_, idx) => (
             <div
               key={idx}
-              className="rounded-2xl border border-stone-200 bg-white p-5 animate-pulse dark:border-slate-800 dark:bg-slate-900"
+              className="rounded-2xl border border-[#E5E7EB] bg-white p-5 animate-pulse dark:border-slate-800 dark:bg-[#111827]"
             >
               <div className="flex items-center justify-between gap-3">
-                <div className="h-5 w-24 rounded-full bg-stone-200 dark:bg-slate-800" />
-                <div className="h-5 w-20 rounded-full bg-stone-200 dark:bg-slate-800" />
+                <div className="h-5 w-24 rounded-full bg-slate-200 dark:bg-slate-800" />
+                <div className="h-5 w-20 rounded-full bg-slate-200 dark:bg-slate-800" />
               </div>
-              <div className="mt-4 h-6 w-3/4 rounded bg-stone-200 dark:bg-slate-800" />
-              <div className="mt-3 h-4 w-1/2 rounded bg-stone-200 dark:bg-slate-800" />
-              <div className="mt-4 h-10 w-full rounded-lg bg-stone-100 dark:bg-slate-800/70" />
+              <div className="mt-4 h-6 w-3/4 rounded bg-slate-200 dark:bg-slate-800" />
+              <div className="mt-3 h-4 w-1/2 rounded bg-slate-200 dark:bg-slate-800" />
+              <div className="mt-4 h-12 w-full rounded-xl bg-slate-100 dark:bg-slate-800/70" />
             </div>
           ))}
         </div>
@@ -459,7 +461,7 @@ export function TrendingView({
               <button
                 type="button"
                 onClick={handleRefresh}
-                className="mt-3 rounded-lg bg-rose-700 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-rose-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-900"
+                className="mt-3 rounded-xl bg-rose-700 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rose-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-900"
               >
                 Try again
               </button>
@@ -470,12 +472,12 @@ export function TrendingView({
 
       {/* Empty State */}
       {!loading && !error && normalizedTopics.length === 0 && (
-        <div className="mt-6 rounded-2xl border border-dashed border-stone-300 bg-white p-10 text-center dark:border-slate-700 dark:bg-slate-900">
-          <Layers className="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
-          <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-slate-100">
+        <div className="mt-6 rounded-2xl border border-dashed border-[#E5E7EB] bg-white p-12 text-center dark:border-slate-800 dark:bg-[#111827]">
+          <Layers className="mx-auto h-8 w-8 text-[#64748B]" aria-hidden="true" />
+          <h2 className="font-editorial mt-3 text-xl font-bold text-[#172033] dark:text-white">
             No trending topics found right now
           </h2>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-sm text-[#64748B] dark:text-slate-400">
             {response?.windowCoverage?.notice ||
               "Not enough overlapping multi-publisher coverage matched your current filters. Try switching categories or the 7-day window."}
           </p>
@@ -484,17 +486,17 @@ export function TrendingView({
 
       {/* Populated Topics + Selected Topic Coverage */}
       {!loading && !error && normalizedTopics.length > 0 && (
-        <div className="mt-6 space-y-8">
+        <div className="mt-7 space-y-9">
           <section aria-labelledby="trending-topics-list-heading">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
               <h2
                 id="trending-topics-list-heading"
-                className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400"
               >
                 Ranked Topics ({normalizedTopics.length})
               </h2>
               {response && (
-                <span className="text-xs text-slate-500 dark:text-slate-400">
+                <span className="tabular-nums text-xs text-[#64748B] dark:text-slate-400">
                   Analyzed {response.deduplicatedArticlesCount ?? response.articlesAnalyzed} unique recent articles
                 </span>
               )}
@@ -512,19 +514,19 @@ export function TrendingView({
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => setSelectedTopicKey(key)}
-                    className={`group flex w-full min-w-0 flex-col justify-between rounded-2xl border p-5 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
+                    className={`pw-card group flex w-full min-w-0 flex-col justify-between rounded-xl p-5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A8A] ${
                       isSelected
-                        ? "border-slate-900 bg-white ring-2 ring-slate-900/10 shadow-sm dark:border-indigo-500 dark:bg-slate-900 dark:ring-indigo-500/20"
-                        : "border-stone-200 bg-white hover:border-stone-300 hover:shadow-xs dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+                        ? "border-[#1E3A8A] ring-2 ring-[#1E3A8A]/15 dark:border-[#2563EB] dark:ring-[#2563EB]/25"
+                        : ""
                     }`}
                   >
                     <div className="w-full min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-slate-900 px-1.5 text-xs font-bold text-white dark:bg-indigo-600">
+                          <span className="tabular-nums inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-[#1E3A8A] px-1.5 text-xs font-bold text-white dark:bg-[#2563EB]">
                             #{idx + 1}
                           </span>
-                          <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                          <span className="rounded-md border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-0.5 text-xs font-semibold text-[#111827] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                             {item.category}
                           </span>
                         </div>
@@ -533,38 +535,38 @@ export function TrendingView({
                           aria-label={`Momentum score ${item.trendScore} out of 100`}
                           className="flex items-center gap-2"
                         >
-                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          <span className="tabular-nums text-xs font-semibold text-[#111827] dark:text-slate-200">
                             Momentum {item.trendScore}
                           </span>
                           <span
                             aria-hidden="true"
-                            className="h-2 w-14 overflow-hidden rounded-full bg-stone-200 dark:bg-slate-700"
+                            className="h-2 w-16 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
                           >
                             <span
-                              className="block h-full rounded-full bg-indigo-600 dark:bg-indigo-400"
+                              className="block h-full rounded-full bg-[#1E3A8A] dark:bg-[#2563EB]"
                               style={{ width: `${item.trendScore}%` }}
                             />
                           </span>
                         </div>
                       </div>
 
-                      <h3 className="font-editorial mt-3 line-clamp-2 break-words text-lg font-bold text-slate-900 group-hover:text-indigo-700 dark:text-slate-100 dark:group-hover:text-indigo-400">
+                      <h3 className="font-editorial mt-3 line-clamp-2 break-words text-xl font-bold text-[#111827] transition-colors group-hover:text-[#1E3A8A] dark:text-white dark:group-hover:text-blue-300">
                         {item.topic}
                       </h3>
 
-                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="font-medium text-slate-700 dark:text-slate-300">
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B7280] dark:text-slate-400">
+                        <span className="tabular-nums font-semibold text-[#111827] dark:text-slate-200">
                           {item.articleCount}{" "}
                           {item.articleCount === 1 ? "article" : "articles"}
                         </span>
-                        <span aria-hidden="true">•</span>
-                        <span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">
                           {item.distinctSourceCount}{" "}
                           {item.distinctSourceCount === 1
                             ? "publisher"
                             : "publishers"}
                         </span>
-                        <span aria-hidden="true">•</span>
+                        <span aria-hidden="true">·</span>
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3 w-3" aria-hidden="true" />
                           {formatPublishedDate(item.latestPublishedAt)}
@@ -572,24 +574,24 @@ export function TrendingView({
                       </div>
                     </div>
 
-                    <div className="mt-4 w-full min-w-0 rounded-xl border border-stone-200/80 bg-stone-50/80 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+                    <div className="mt-4 w-full min-w-0 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-3 dark:border-slate-800 dark:bg-slate-800/50">
                       {rep ? (
                         <div className="flex items-start gap-2.5">
                           <Newspaper
-                            className="mt-0.5 h-4 w-4 shrink-0 text-slate-400"
+                            className="mt-0.5 h-4 w-4 shrink-0 text-[#6B7280]"
                             aria-hidden="true"
                           />
                           <div className="min-w-0 flex-1">
-                            <p className="line-clamp-2 break-words text-xs font-medium text-slate-700 dark:text-slate-200">
+                            <p className="line-clamp-2 break-words text-xs font-semibold text-[#111827] dark:text-slate-200">
                               {rep.title}
                             </p>
-                            <p className="mt-1 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                            <p className="mt-1 truncate text-[11px] text-[#6B7280] dark:text-slate-400">
                               {rep.source}
                             </p>
                           </div>
                         </div>
                       ) : (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                        <p className="text-xs text-[#6B7280] dark:text-slate-400">
                           Representative article preview unavailable.
                         </p>
                       )}
@@ -604,26 +606,26 @@ export function TrendingView({
           {selectedTopic && (
             <section
               aria-labelledby="selected-topic-heading"
-              className="border-t border-stone-200 pt-7 dark:border-slate-800"
+              className="border-t border-[#E5E7EB] pt-7 dark:border-slate-800"
             >
               <div className="mb-5 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
                 <div>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#1E3A8A] dark:text-blue-400">
                     Selected Topic Coverage
                   </span>
                   <h2
                     id="selected-topic-heading"
-                    className="font-editorial mt-1 text-xl font-bold text-slate-900 sm:text-2xl dark:text-slate-100"
+                    className="font-editorial mt-1 text-2xl font-bold text-[#111827] dark:text-white"
                   >
                     {selectedTopic.topic}
                   </h2>
                   {selectedTopic.sources.length > 0 && (
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    <p className="mt-1 text-xs text-[#6B7280] dark:text-slate-400">
                       Covered by: {selectedTopic.sources.slice(0, 6).join(", ")}
                     </p>
                   )}
                 </div>
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                <span className="tabular-nums text-xs font-medium text-[#6B7280] dark:text-slate-400">
                   {selectedTopicArticles.length}{" "}
                   {selectedTopicArticles.length === 1
                     ? "representative story"
@@ -632,11 +634,11 @@ export function TrendingView({
               </div>
 
               {selectedTopicArticles.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
+                <div className="rounded-xl border border-dashed border-[#E5E7EB] bg-white p-8 text-center text-sm text-[#6B7280] dark:border-slate-800 dark:bg-[#111827] dark:text-slate-400">
                   No representative articles are available for this topic right now.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
                   {selectedTopicArticles.map((article) => (
                     <ArticleCard
                       key={article.id}

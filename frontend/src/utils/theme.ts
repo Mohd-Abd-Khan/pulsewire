@@ -1,5 +1,30 @@
 import type { ThemePreference } from "../types/auth";
 
+export const THEME_STORAGE_KEY = "pulsewire_theme_override";
+
+export function readStoredThemeOverride(): "light" | "dark" | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return raw === "light" || raw === "dark" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredThemeOverride(mode: "light" | "dark" | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (mode === null) {
+      window.localStorage.removeItem(THEME_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(THEME_STORAGE_KEY, mode);
+    }
+  } catch {
+    // Ignore storage quota or restricted context errors
+  }
+}
+
 export function resolveEffectiveTheme(
   preference: ThemePreference = "system"
 ): "light" | "dark" {

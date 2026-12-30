@@ -130,20 +130,22 @@ export function SimilarNewsSection({
   return (
     <section
       aria-labelledby="similar-news-heading"
-      className="mt-6 border-t border-stone-200 pt-5"
+      className="mt-7 border-t border-[#E5E7EB] pt-6 dark:border-slate-800"
     >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Layers className="h-4 w-4 text-slate-600" aria-hidden="true" />
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#1E3A8A]/10 text-[#1E3A8A] dark:bg-blue-500/20 dark:text-blue-300">
+            <Layers className="h-4 w-4" aria-hidden="true" />
+          </span>
           <h3
             id="similar-news-heading"
-            className="font-editorial text-base font-bold text-slate-900"
+            className="font-editorial text-lg font-bold text-[#111827] dark:text-white"
           >
             Similar News
           </h3>
         </div>
-        <span className="text-[11px] font-medium text-slate-500">
-          Related coverage
+        <span className="text-[11px] font-medium text-[#6B7280] dark:text-slate-400">
+          Semantic related coverage
         </span>
       </div>
 
@@ -158,12 +160,12 @@ export function SimilarNewsSection({
           {[0, 1, 2].map((index) => (
             <div
               key={index}
-              className="flex items-center gap-3 rounded-xl border border-stone-200 bg-stone-50/80 p-3 animate-pulse"
+              className="flex items-center gap-3 rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-3 animate-pulse dark:border-slate-800 dark:bg-slate-900"
             >
-              <div className="h-14 w-20 shrink-0 rounded-lg bg-stone-200" />
+              <div className="h-14 w-20 shrink-0 rounded-lg bg-slate-200 dark:bg-slate-800" />
               <div className="min-w-0 flex-1 space-y-2">
-                <div className="h-3 w-28 rounded bg-stone-200" />
-                <div className="h-4 w-full rounded bg-stone-200" />
+                <div className="h-3 w-28 rounded bg-slate-200 dark:bg-slate-800" />
+                <div className="h-4 w-full rounded bg-slate-200 dark:bg-slate-800" />
               </div>
             </div>
           ))}
@@ -173,7 +175,7 @@ export function SimilarNewsSection({
       {state.status === "invalid" && (
         <div
           role="status"
-          className="rounded-xl border border-stone-200 bg-stone-50/80 p-3.5 text-xs text-slate-600"
+          className="rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-3.5 text-xs text-[#64748B] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
         >
           Related coverage is unavailable for this article identifier.
         </div>
@@ -182,7 +184,7 @@ export function SimilarNewsSection({
       {state.status === "empty" && (
         <div
           role="status"
-          className="rounded-xl border border-stone-200 bg-stone-50/80 p-3.5 text-xs text-slate-600"
+          className="rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-3.5 text-xs text-[#64748B] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
         >
           No closely related articles found for this story right now.
         </div>
@@ -191,13 +193,15 @@ export function SimilarNewsSection({
       {state.status === "error" && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-900/60 dark:bg-amber-950/30"
         >
-          <p className="text-xs font-medium text-amber-900">{state.message}</p>
+          <p className="text-xs font-medium text-amber-900 dark:text-amber-200">
+            {state.message}
+          </p>
           <button
             type="button"
             onClick={() => setRetryToken((count) => count + 1)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-200"
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" />
             Try again
@@ -214,53 +218,53 @@ export function SimilarNewsSection({
 
             return (
               <li key={related.id} className="min-w-0">
-                <button
-                  type="button"
-                  onClick={() => onSelectArticle?.(related)}
-                  className="group flex w-full items-start gap-3 rounded-xl border border-stone-200 bg-white p-3 text-left transition-all duration-150 hover:border-slate-300 hover:bg-stone-50/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
-                >
-                  <div className="h-14 w-20 shrink-0 overflow-hidden rounded-lg bg-stone-100">
-                    {showThumb ? (
-                      <img
-                        src={related.imageUrl!}
-                        alt={related.title}
-                        onError={() => handleImageError(related.id)}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-stone-100 to-stone-200 text-stone-400">
-                        <Newspaper className="h-5 w-5" aria-hidden="true" />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-slate-500">
-                      <span className="max-w-[140px] truncate font-semibold text-slate-700">
-                        {related.source}
-                      </span>
-                      <span aria-hidden="true">•</span>
-                      <time dateTime={related.publishedAt}>
-                        {formatPublishedDate(related.publishedAt)}
-                      </time>
-                      {similarityLabel && (
-                        <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                          {similarityLabel}
-                        </span>
+                  <button
+                    type="button"
+                    onClick={() => onSelectArticle?.(related)}
+                    className="group flex w-full items-start gap-3 rounded-lg border border-[#E5E7EB] bg-white p-3 text-left transition-colors duration-150 hover:border-[#1E3A8A]/35 hover:bg-[#F9FAFB] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A8A] dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/50 dark:hover:bg-slate-800/80"
+                  >
+                    <div className="h-14 w-20 shrink-0 overflow-hidden rounded-md bg-[#F3F4F6] dark:bg-slate-800">
+                      {showThumb ? (
+                        <img
+                          src={related.imageUrl!}
+                          alt={related.title}
+                          onError={() => handleImageError(related.id)}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-[#F9FAFB] text-[#6B7280] dark:bg-slate-800 dark:text-slate-400">
+                          <Newspaper className="h-5 w-5" aria-hidden="true" />
+                        </div>
                       )}
                     </div>
 
-                    <p className="mt-1 line-clamp-2 break-words text-sm font-semibold leading-snug text-slate-900 transition-colors group-hover:text-amber-700">
-                      {related.title}
-                    </p>
-                  </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-[#6B7280] dark:text-slate-400">
+                        <span className="max-w-[140px] truncate font-semibold text-[#111827] dark:text-slate-200">
+                          {related.source}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <time dateTime={related.publishedAt}>
+                          {formatPublishedDate(related.publishedAt)}
+                        </time>
+                        {similarityLabel && (
+                          <span className="rounded-md border border-[#059669]/25 bg-[#059669]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#059669] dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                            {similarityLabel}
+                          </span>
+                        )}
+                      </div>
 
-                  <ChevronRight
-                    className="mt-1 h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-slate-600"
-                    aria-hidden="true"
-                  />
-                </button>
+                      <p className="mt-1 line-clamp-2 break-words text-sm font-semibold leading-snug text-[#111827] transition-colors group-hover:text-[#1E3A8A] dark:text-slate-100 dark:group-hover:text-blue-300">
+                        {related.title}
+                      </p>
+                    </div>
+
+                    <ChevronRight
+                      className="mt-1 h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-[#1E3A8A] dark:text-slate-600"
+                      aria-hidden="true"
+                    />
+                  </button>
               </li>
             );
           })}

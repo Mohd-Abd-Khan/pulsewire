@@ -296,7 +296,7 @@ describe("PulseWire Module 4 Frontend AI + RAG Integration", () => {
     expect(screen.getByText("40% lower server inference energy verified.")).toBeInTheDocument();
 
     // Discover timeout -> Retry -> RAG answer + clickable citation link
-    const discInput = screen.getByPlaceholderText(/find recent artificial intelligence/i);
+    const discInput = screen.getByPlaceholderText(/ask anything about today's news/i);
     fireEvent.change(discInput, { target: { value: "AI chip efficiency news" } });
     fireEvent.click(
       discInput
